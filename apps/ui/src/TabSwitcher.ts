@@ -10,7 +10,6 @@
 import { BrowserState, hasOverlay, ShellCommand, type Tab, type TabId } from "@bark/protocol"
 import { Component, Subscription, UiSchema } from "@effect/ui"
 import { HtmlSubscription } from "@effect/ui/html"
-import { UI } from "@mapletechlabs/tessera/ui"
 import { Layer, Schema, Stream } from "effect"
 import { barkScreen } from "./tessera/screen.ts"
 import { barkThemes } from "./design/index.ts"
@@ -109,7 +108,6 @@ export const TabSwitcher = TabSwitcherDef.make({
 		const { browser } = model
 		const open = hasOverlay(browser, "TabSwitcher")
 		return h.sheet
-			.annotate(UI.Presentation, "custom")
 			.theme(barkThemes.switcher)
 			.open(open)
 			.appearance("card")

@@ -6,7 +6,7 @@
  */
 import { ProfileIcon } from "@bark/protocol"
 import type { View } from "@effect/ui"
-import { UI } from "@mapletechlabs/tessera/ui"
+import { extension } from "@mapletechlabs/tessera"
 import { Schema } from "effect"
 import { NativeClass, DRAG_HANDLE, nativeAttributes } from "../native-contract.ts"
 import { firstGlyph } from "../tabs.ts"
@@ -22,21 +22,21 @@ import { welcomeExtensions } from "./welcome.ts"
 import type { Kit } from "./primitives.ts"
 
 /** A Bark glyph by name (`Icon.ts`'s `Glyph`): the browser's actions have glyphs Tessera's set lacks. */
-export const Glyph = UI.extension({
+export const Glyph = extension({
 	name: "bark.glyph",
 	props: Schema.Struct({ name: Schema.String }),
 	platforms: ["web"],
 })
 
 /** A page's favicon, or its title's first letter on a tile while it has none. */
-export const Favicon = UI.extension({
+export const Favicon = extension({
 	name: "bark.favicon",
 	props: Schema.Struct({ title: Schema.String, favicon: Schema.NullOr(Schema.String) }),
 	platforms: ["web"],
 })
 
 /** Where a mod's view is drawn: its frame, which the mod host fills (`rune/Widgets.ts`). */
-export const ModFrame = UI.extension({
+export const ModFrame = extension({
 	name: "bark.modFrame",
 	props: Schema.Struct({
 		mod: Schema.String,
@@ -50,14 +50,14 @@ export const ModFrame = UI.extension({
 })
 
 /** Bark's app mark (`Icon.ts`'s `Mark`), optionally on its cedar/amber badge tile. */
-export const BarkMark = UI.extension({
+export const BarkMark = extension({
 	name: "bark.mark",
 	props: Schema.Struct({ surface: Schema.optional(Schema.Literals(["nav", "about"])) }),
 	platforms: ["web"],
 })
 
 /** A profile's mark: its glyph or emoji, or the Private glyph for the Private profile. */
-export const ProfileMarkExt = UI.extension({
+export const ProfileMarkExt = extension({
 	name: "bark.profileMark",
 	props: Schema.Struct({
 		icon: ProfileIcon,
@@ -68,14 +68,14 @@ export const ProfileMarkExt = UI.extension({
 })
 
 /** A theme's gradient swatch, painted by Rune from `state.themes` using `data-theme`. */
-export const ThemeSwatch = UI.extension({
+export const ThemeSwatch = extension({
 	name: "bark.themeSwatch",
 	props: Schema.Struct({ themeId: Schema.String }),
 	platforms: ["web"],
 })
 
 /** A System Settings style tinted gradient tile holding a glyph or a mod's initial letter. */
-export const BarkTile = UI.extension({
+export const BarkTile = extension({
 	name: "bark.tile",
 	props: Schema.Struct({
 		tint: Schema.String,
@@ -87,7 +87,7 @@ export const BarkTile = UI.extension({
 })
 
 /** A tab switcher card's thumbnail box (`<img>` snapshot or centered fallback favicon). */
-export const TabCardThumb = UI.extension({
+export const TabCardThumb = extension({
 	name: "bark.tabCardThumb",
 	props: Schema.Struct({
 		title: Schema.String,
@@ -98,7 +98,7 @@ export const TabCardThumb = UI.extension({
 })
 
 /** Arc's hovered link preview capsule in a dark shade of the space's color. */
-export const LinkCapsule = UI.extension({
+export const LinkCapsule = extension({
 	name: "bark.linkCapsule",
 	props: Schema.Struct({
 		fill: Schema.String,
@@ -110,7 +110,7 @@ export const LinkCapsule = UI.extension({
 })
 
 /** Arc's transient toast pill (deed confirmation with check badge, or zoom odometer readout). */
-export const ToastPill = UI.extension({
+export const ToastPill = extension({
 	name: "bark.toastPill",
 	props: Schema.Struct({
 		id: Schema.Int,
@@ -124,7 +124,7 @@ export const ToastPill = UI.extension({
 })
 
 /** Peek's "Open in Tab" button, forwarding ⌘/Ctrl-click as `inSourceTab`. */
-export const PeekOpenButton = UI.extension({
+export const PeekOpenButton = extension({
 	name: "bark.peekOpenButton",
 	props: Schema.Struct({}),
 	events: { press: Schema.Struct({ inSourceTab: Schema.Boolean }) },
@@ -132,7 +132,7 @@ export const PeekOpenButton = UI.extension({
 })
 
 /** The Downloads bucket's stand-in over the sidebar's own while the Downloads card is open. */
-export const DownloadsBucket = UI.extension({
+export const DownloadsBucket = extension({
 	name: "bark.downloadsBucket",
 	props: Schema.Struct({}),
 	events: {
@@ -144,7 +144,7 @@ export const DownloadsBucket = UI.extension({
 })
 
 /** The Downloads peek's rows and footer, which keep it open while the pointer is on them. */
-export const DownloadsPeek = UI.extension({
+export const DownloadsPeek = extension({
 	name: "bark.downloadsPeek",
 	content: "elements",
 	props: Schema.Struct({}),
@@ -156,7 +156,7 @@ export const DownloadsPeek = UI.extension({
 })
 
 /** One download entry (row in Peek, tile in Big): native file drag, context menu, thumbnail ring & progress bar. */
-export const DownloadEntry = UI.extension({
+export const DownloadEntry = extension({
 	name: "bark.downloadEntry",
 	props: Schema.Struct({
 		name: Schema.String,

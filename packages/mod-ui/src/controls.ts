@@ -1,15 +1,11 @@
-/** The widget frame and the isolated Rune helper build the same compact control tree. */
+/**
+ * Expands a widget's controls into the few parts the helper sends (`rune.ts`). Bark styles them itself
+ * (`apps/ui/src/rune/WidgetDesign.ts`): a part carries its control and its name, never a style.
+ */
 import { View } from "@effect/ui"
 import { compose, defineVocabulary } from "@mapletechlabs/tessera"
-import { type BrandedStyle } from "@mapletechlabs/tessera/style"
-import { Spec, UI as Tessera, iconNames } from "@mapletechlabs/tessera/ui"
-import { hazel, hazelStyles } from "@mapletechlabs/tessera/ui/hazel"
+import { controls, iconNames, type Control } from "./vocabulary.ts"
 
-import { widgetRecipes as keys } from "./style.ts"
-
-export { keys }
-type Key = (typeof keys)[number]
-export type Elements = Tessera.Requires<Key>
 type Element = View.Element<unknown, unknown>
 type Props = Element["props"]
 const h = compose((h) => h)
@@ -30,29 +26,18 @@ const part = (
 const label = (name: string, value: unknown) => part("text", name, { words: words(value) })
 const icon = (name: string, value: unknown) => part("image", name, { glyph: value })
 
-// A toggle and an action both accept a press, but have different focus targets in the frame.
+// A toggle and an action both accept a press, but take the focus differently.
 function identify(child: View.Node<unknown, unknown>, index: number) {
 	if (child._tag !== "Element" || child.elementKey !== undefined || !child.props.recipe) return child
 	return { ...child, elementKey: words(child.props.recipe) + ":" + index }
 }
 
-function render(key: Spec.TagKey, node: Element): Element {
+function render(key: Control, node: Element): Element {
 	const p = node.props
 	const title = words(p.label)
 	const props: Record<string, unknown> = {}
 	props.recipe = key
-	for (const name of ["key", "style", "theme", "group", "annotations"]) {
-		if (name in p) props[name] = p[name]
-	}
-	const withStyle = (base: BrandedStyle<"hazel"> | undefined) => {
-		if (base === undefined) return
-		if (props.style !== undefined && props.style !== null && props.style !== false) {
-			hazel.assertStyle(props.style, "widget.style")
-			props.style = hazel.composeStyles(base, props.style as BrandedStyle<"hazel">)
-		} else {
-			props.style = base
-		}
-	}
+	if (p.key !== undefined) props.key = p.key
 	const root = (
 		kind: "box" | "pressable" | "text",
 		children: Element["children"],
@@ -64,30 +49,6 @@ function render(key: Spec.TagKey, node: Element): Element {
 	const children: Element[] = []
 	switch (key) {
 		case "stack":
-			withStyle(
-				hazelStyles.stack({
-					axis: p.axis as Parameters<typeof hazelStyles.stack>[0] extends infer O
-						? O extends { axis?: infer A }
-							? A
-							: never
-						: never,
-					density: p.density as Parameters<typeof hazelStyles.stack>[0] extends infer O
-						? O extends { density?: infer D }
-							? D
-							: never
-						: never,
-					align: p.align as Parameters<typeof hazelStyles.stack>[0] extends infer O
-						? O extends { align?: infer A }
-							? A
-							: never
-						: never,
-					inset: p.inset as Parameters<typeof hazelStyles.stack>[0] extends infer O
-						? O extends { inset?: infer I }
-							? I
-							: never
-						: never,
-				}),
-			)
 			return root(
 				"box",
 				node.children.map(identify),
@@ -104,15 +65,6 @@ function render(key: Spec.TagKey, node: Element): Element {
 		case "spacer":
 			return root("box", [])
 		case "text":
-			withStyle(
-				hazelStyles.text({
-					role: p.role as never,
-					tone: p.tone as never,
-					strong: p.strong === true ? true : undefined,
-					numeric: p.numeric === true ? true : undefined,
-					truncate: p.truncate === true ? true : undefined,
-				}),
-			)
 			return root(
 				"text",
 				node.children,
@@ -126,23 +78,9 @@ function render(key: Spec.TagKey, node: Element): Element {
 				"regularOnly",
 			)
 		case "divider":
-			withStyle(title ? hazelStyles.dividerRow : hazelStyles.divider)
-			if (title)
-				children.push(
-					part("box", "lineStart", { style: hazelStyles.dividerLine }),
-					label("label", title),
-					part("box", "lineEnd", { style: hazelStyles.dividerLine }),
-				)
+			if (title) children.push(part("box", "lineStart"), label("label", title), part("box", "lineEnd"))
 			return root("box", children, "label")
 		case "badge":
-			withStyle(
-				hazelStyles.badge({
-					tone: p.tone as never,
-					appearance: p.appearance as never,
-					size: p.size as never,
-					pill: p.pill === true ? true : undefined,
-				}),
-			)
 			if (p.severity && p.severity !== "none")
 				children.push(
 					part("image", "icon", { bars: p.severity, standalone: p.appearance === "plain" }),
@@ -172,7 +110,6 @@ function render(key: Spec.TagKey, node: Element): Element {
 			if (!spin)
 				children.push(
 					part("box", "track", {
-						style: hazelStyles.progressTrack,
 						fraction: p.value ?? 0,
 						waiting: p.indeterminate,
 						label: title,
@@ -184,14 +121,6 @@ function render(key: Spec.TagKey, node: Element): Element {
 		case "button": {
 			const hasIcon = artwork.has(words(p.icon))
 			const bare = (p.iconOnly || p.compactIconOnly) && hasIcon
-			withStyle(
-				hazelStyles.button({
-					variant: (p.variant as never) ?? "primary",
-					size: (p.size as never) ?? "regular",
-					iconOnly: bare ? true : undefined,
-					circle: p.circle === true ? true : undefined,
-				}),
-			)
 			if (bare) props.iconOnly = true
 			if (p.loading && !hasIcon) props.over = true
 			props.label = title && p.detail ? words(p.detail) + " " + title : title
@@ -223,19 +152,17 @@ function render(key: Spec.TagKey, node: Element): Element {
 		}
 		case "toggle": {
 			const check = p.appearance === "checkbox"
-			withStyle(hazelStyles.toggleRow)
 			const lines = [label("label", title)]
 			if (p.description) lines.push(label("description", p.description))
 			const text = part("box", "text", {}, lines)
 			const mark = p.indeterminate ? "minus" : p.checked ? "check" : undefined
 			const indicator = check
 				? part("box", "box", {}, mark ? [icon("mark", mark)] : [])
-				: part("box", "thumb", { style: hazelStyles.toggleThumb })
+				: part("box", "thumb")
 			const control = part(
 				"box",
 				"control",
 				{
-					style: check ? undefined : hazelStyles.toggleTrack({ checked: p.checked === true }),
 					check,
 					checked: p.checked,
 					mixed: p.indeterminate,
@@ -272,9 +199,9 @@ function render(key: Spec.TagKey, node: Element): Element {
 	}
 }
 
-export const widgets = defineVocabulary(Spec.tags, render)
+export const widgets = defineVocabulary(controls, render)
+const keys = Object.keys(controls) as Control[]
 export const UI = {
-	Presentation: Tessera.Presentation,
 	component: widgets.subset(keys),
-	subset: <K extends Key>(names: readonly K[]) => widgets.subset(names),
+	subset: <K extends Control>(names: readonly K[]) => widgets.subset(names),
 }

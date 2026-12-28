@@ -12,7 +12,7 @@ import {
 	ShellCommand,
 } from "@bark/protocol"
 import { Component, Renderer, UiSchema } from "@effect/ui"
-import { UI, TesseraCommand, TextField } from "@mapletechlabs/tessera/ui"
+import { TesseraCommand, TextField } from "@mapletechlabs/tessera"
 import { Result, Schema } from "effect"
 import { barkScreen } from "../tessera/screen.ts"
 import { isMac, shortcutText } from "../keys.ts"

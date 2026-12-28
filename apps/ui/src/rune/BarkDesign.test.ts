@@ -10,7 +10,7 @@ import {
 	StyleContractError,
 	type Style,
 } from "@mapletechlabs/tessera/style"
-import { hazelStyles, hazelTokens } from "@mapletechlabs/tessera/ui/hazel"
+import { kitStyles, kitTokens } from "@mapletechlabs/tessera/kit/style"
 import { Schema } from "effect"
 import {
 	barkDesign,
@@ -46,12 +46,10 @@ import { PALETTE_EXIT_MS, EXIT_EARLY_MS, PEEK_EXIT_MS, SHEET_EXIT_MS } from "../
 import { themePaint } from "./Styles.ts"
 import {
 	barkWidgetDesign,
-	barkWidgetTokens,
 	resolveWidgetColor,
 	resolveWidgetStyle,
 	widgetBarTheme,
-	widgetPartStyles,
-	widgetTheme,
+	widgetStyles,
 } from "./WidgetDesign.ts"
 
 describe("BarkDesign declarative Tessera v4 style system", () => {
@@ -138,13 +136,15 @@ describe("BarkDesign declarative Tessera v4 style system", () => {
 		expect(nav).toMatchObject({ size: "16" })
 		expect(panel).toMatchObject({ size: "22" })
 		expect(resolveStyle(settingsStyles.navTitle, { theme: barkThemes.settings })).toBe(nav)
-		const button = resolveWidgetStyle("button", false, { options: { variant: "primary", size: "md" } })
-		expect(resolveWidgetStyle("button", false, { options: { size: "md", variant: "primary" } })).toBe(
-			button,
-		)
-		expect(resolveWidgetStyle("button", true, { options: { size: "md", variant: "primary" } })).not.toBe(
-			button,
-		)
+		const button = resolveWidgetStyle("button", false, {
+			options: { variant: "primary", size: "regular" },
+		})
+		expect(
+			resolveWidgetStyle("button", false, { options: { size: "regular", variant: "primary" } }),
+		).toBe(button)
+		expect(
+			resolveWidgetStyle("button", true, { options: { size: "regular", variant: "primary" } }),
+		).not.toBe(button)
 	})
 
 	it("fits palette and form detents and clamps mod geometry on tiny windows", () => {
@@ -249,7 +249,7 @@ describe("BarkDesign declarative Tessera v4 style system", () => {
 
 	it("evaluates derived palette entries for O(1) live theme dragging", () => {
 		const primaryBtn = resolveWidgetStyle("button", false, {
-			options: { variant: "primary", size: "md" },
+			options: { variant: "primary", size: "regular" },
 		})
 		expect(primaryBtn.fill).toBe("ink-accent")
 		expect(primaryBtn.hoverFill).toBeDefined()
@@ -269,30 +269,17 @@ describe("BarkDesign declarative Tessera v4 style system", () => {
 		expect(derivedLight).not.toEqual(derivedDark)
 	})
 
-	it("layers Bark widgets on upstream Hazel tokens and styles via hazelTokens.extend(...)", () => {
-		expect(barkWidgetTokens.$tokens).toBe(true)
-		expect(barkTokens.$tokens).toBe(true)
-		expect(widgetTheme.name).toBe("widget")
-		expect(widgetBarTheme.name).toBe("widgetBar")
-
-		const barText = resolveWidgetColor("fg", true)
-		const sidebarText = resolveWidgetColor("fg", false)
-		expect(sidebarText).toBe("ink-text")
-		expect(barText).toBe("bar-text")
-
-		const widgetToggleOn = resolveWidgetStyle("toggle", false, {
-			part: "box",
-			options: { style: "checkbox" },
-			states: ["selected"],
-		})
-		expect(widgetToggleOn.fill).toBe("ink-accent")
-
-		const barToggleOn = resolveWidgetStyle("toggle", true, {
-			part: "box",
-			options: { style: "checkbox" },
-			states: ["selected"],
-		})
-		expect(barToggleOn.fill).toBe("bar-accent")
+	it("draws a widget in the window's inks, and in the toolbar's when it stands there", () => {
+		expect(resolveWidgetColor("fg", false)).toBe("ink-text")
+		expect(resolveWidgetColor("fg", true)).toBe("bar-text")
+		// Made from the text ink, so it follows it.
+		expect(resolveWidgetColor("danger-ink", false)).toBe("#ef4444+ink-text@0.6")
+		expect(resolveWidgetColor("danger-ink", true)).toBe("#ef4444+bar-text@0.6")
+		const ticked = { part: "box", options: { appearance: "checkbox" }, states: ["selected"] } as const
+		expect(resolveWidgetStyle("toggle", false, ticked).fill).toBe("ink-accent")
+		expect(resolveWidgetStyle("toggle", true, ticked).fill).toBe("bar-accent")
+		// The ring Bark's own fields have.
+		expect(resolveWidgetStyle("button", false).focusRing).toBe("2 2 focus")
 	})
 
 	it("validates every exported Bark and widget stylesheet and theme under strict DesignSystems", () => {
@@ -337,7 +324,7 @@ describe("BarkDesign declarative Tessera v4 style system", () => {
 			expect(barkDesign.validateTheme(theme, name), name).toEqual([])
 		}
 
-		for (const [name, entry] of Object.entries(widgetPartStyles)) {
+		for (const [name, entry] of Object.entries(widgetStyles)) {
 			const list: readonly Style[] = isStyle(entry)
 				? [entry]
 				: isVariantStyle(entry)
@@ -349,7 +336,6 @@ describe("BarkDesign declarative Tessera v4 style system", () => {
 				expect(barkWidgetDesign.validateStyle(item, name), name).toEqual([])
 			}
 		}
-		expect(barkWidgetDesign.validateTheme(widgetTheme)).toEqual([])
 		expect(barkWidgetDesign.validateTheme(widgetBarTheme)).toEqual([])
 
 		// Upstream Tessera `bindRune(barkEngine)` shares the same persistent `DerivedRunePalette`.
@@ -359,7 +345,7 @@ describe("BarkDesign declarative Tessera v4 style system", () => {
 
 	it("rejects raw literals, escape hatches, foreign tokens, and unbranded styles at compile time and runtime", () => {
 		const t = barkDesign.tokens
-		const foreignTheme = createTheme(hazelTokens, { name: "foreign-hazel" })
+		const foreignTheme = createTheme(kitTokens, { name: "foreign" })
 
 		// Raw hex colors, inline color ops, and inline light/dark objects
 		expect(() =>
@@ -428,8 +414,8 @@ describe("BarkDesign declarative Tessera v4 style system", () => {
 		// Foreign tokens / styles / themes
 		expect(() =>
 			barkDesign.style({
-				// @ts-expect-error foreign Hazel token forbidden in Bark DesignSystem
-				background: hazelTokens.color.bg,
+				// @ts-expect-error another design's token forbidden in Bark DesignSystem
+				background: kitTokens.color.background,
 			}),
 		).toThrow(StyleContractError)
 
@@ -442,8 +428,8 @@ describe("BarkDesign declarative Tessera v4 style system", () => {
 		).toThrow(StyleContractError)
 		expect(() =>
 			barkDesign.composeStyles(
-				// @ts-expect-error foreign Hazel branded style forbidden in barkDesign.composeStyles
-				hazelStyles.card,
+				// @ts-expect-error another design's style forbidden in barkDesign.composeStyles
+				kitStyles.card,
 			),
 		).toThrow(StyleContractError)
 		expect(() =>

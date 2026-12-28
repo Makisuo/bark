@@ -7,7 +7,8 @@
 import { BrowserState, hasOverlay, SettingsSection, supports } from "@bark/protocol"
 import { Component, Subscription, UiSchema } from "@effect/ui"
 import { HtmlSubscription } from "@effect/ui/html"
-import { type IconName, type TabTint, TextField, UI } from "@mapletechlabs/tessera/ui"
+import { TextField } from "@mapletechlabs/tessera"
+import type { IconName, TabTint } from "./tessera/vocabulary.ts"
 import { Layer, Match, Schema, Stream } from "effect"
 import { barkScreen } from "./tessera/screen.ts"
 import { barkThemes, settingsStyles } from "./design/index.ts"
@@ -220,7 +221,6 @@ const Nav = (h: H, browser: BrowserState, { section, search, found }: SettingsMo
 			searching && chosen === undefined
 				? h.emptyState.description("No settings match.")
 				: h.tabBar
-						.annotate(UI.Presentation, "custom")
 						.annotate(TabLayout, "sidebar")
 						.appearance("page")
 						.tabs(tabs)
@@ -345,7 +345,6 @@ export const SettingsNoDeps = SettingsDef.make({
 		const browser = shownOf(model)
 		const open = isOpen(model.browser)
 		return h.sheet
-			.annotate(UI.Presentation, "custom")
 			.theme(barkThemes.settings)
 			.open(open)
 			.chrome("none")

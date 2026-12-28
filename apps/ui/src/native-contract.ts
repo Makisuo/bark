@@ -216,8 +216,6 @@ export const NumberRow = {
 	groupBox: { numbers: 7, free: true, words: 4 },
 	/** The same box, on every such part but the first in its parent (`a + a::before`). */
 	between: { numbers: 7, free: true, words: 4 },
-	/** "scale degrees": a child of a `hot` row, drawn so while the pointer is on the row. */
-	hotPose: { numbers: 2 },
 } as const satisfies Record<string, RowFormat>
 
 /** The prefix a declared attribute (`NativeAttributes`) carries in the component's DOM. */

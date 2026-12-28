@@ -1,7 +1,7 @@
 import { Renderer } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { TestHost } from "@effect/ui/testing"
-import { UI } from "@mapletechlabs/tessera/ui"
+import { Host as TesseraHost } from "@mapletechlabs/tessera"
 import { Context, Effect, Layer } from "effect"
 import { wrapHost } from "./host.ts"
 
@@ -21,7 +21,7 @@ export const tesseraTestHost = (flush?: TestHost.Flush) =>
 			return context.pipe(
 				Context.add(TestHost.TestHost, { ...test, host: wrapped }),
 				Context.add(Renderer.Renderer, { host: wrapped }),
-				Context.add(UI.Host, commands),
+				Context.add(TesseraHost, commands),
 			)
 		}),
 	)

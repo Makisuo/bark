@@ -223,7 +223,7 @@ The split picker excludes them. A pop-out can be resized, and opening it again f
 window for that profile and command.
 
 For a single component, mount it once with `Mod.view(Welcome).pipe(Mod.run)`. Bark runs the
-bundle in a separate frame for every visible surface. To vary the layout, declare `props: Mod.Route`
+bundle in a process of its own for every visible surface. To vary the layout, declare `props: Mod.Route`
 in the component definition and pass `Mod.route` as the second argument to `Mod.view`. In the view,
 read `h.props.surface` and `h.props.command`. The latter is empty outside command and window views.
 
@@ -272,11 +272,11 @@ the latest value and skips feed refreshes with unchanged state. Missing or incom
 decodes to the initial value. `Sessions.set(count)` returns an Effect that encodes the value
 and sends it to Bark. Its typed `StateError` gives the reason for a failed write.
 
-| Reason        | Meaning                                       |
-| ------------- | --------------------------------------------- |
-| `Invalid`     | The schema could not encode the value.        |
-| `TooLarge`    | The encoded JSON exceeds 4,096 characters.    |
-| `Unavailable` | The frame could not send the message to Bark. |
+| Reason        | Meaning                                    |
+| ------------- | ------------------------------------------ |
+| `Invalid`     | The schema could not encode the value.     |
+| `TooLarge`    | The encoded JSON exceeds 4,096 characters. |
+| `Unavailable` | The message could not be sent to Bark.     |
 
 For Effect UI, `subscribe` maps the stream to messages and `write` creates a command. Choose
 a message for failed writes. A successful send only means the message was posted. Use the
@@ -345,7 +345,7 @@ removes context-menu entries and closes detached views.
 ### Compose a Tessera screen
 
 The [weather widget](../packages/mod-ui/examples/weather/widget.ts) uses the same
-[Tessera](https://github.com/MapleTechLabs/tessera) primitives as Hazel. Import
+[Tessera](https://github.com/MapleTechLabs/tessera) primitives as Bark's own screens. Import
 `UI` from `@bark/mod-ui`, define a component with `UI.component`, and mount it with
 `Mod.screen(Weather).pipe(Mod.run)`. A screen accepts plain props or an Effect that
 loads them. Use it in any `Mod.routes` slot, including the toolbar and named commands.
@@ -357,16 +357,12 @@ view: (h, { temperature, fahrenheit }) =>
 		.children(
 			h.text.role("display").numeric().children(temperature),
 			h.divider,
-			h.toggle
-				.annotate(UI.Presentation, "adaptive")
-				.label("Fahrenheit")
-				.checked(fahrenheit)
-				.on("change", Message.ChangedUnits()),
+			h.toggle.label("Fahrenheit").checked(fahrenheit).on("change", Message.ChangedUnits()),
 		)
 ```
 
 Bark includes `stack`, `spacer`, `divider`, `text`, `badge`, `progress`, `button` and
-`toggle`. Use `h.stack.axis("horizontal")` for a row. The host supplies the CSS,
+`toggle`. Use `h.stack.axis("horizontal")` for a row. Bark supplies the styles,
 live colors and a bundled Tabler glyph for every typed icon name. Keep a label
 on an icon-only button so screen readers can announce its action.
 
@@ -374,25 +370,20 @@ on an icon-only button so screen readers can announce its action.
 h.button.label("Search").icon("search").iconOnly().on("press", Message.Search())
 ```
 
-An adaptive switch keeps Bark's styling in both the web and Rune widget hosts. Neither host
-offers a system switch, so requiring system presentation fails when the control renders.
-
 For a portable component, use `const compact = UI.subset(["button", "text"])` and
 `compact(options).make(...)` in place of `UI.component(options).make(...)`.
 The declared list is the set of builders the component requires. `Mod.screen`
 accepts subsets of Bark's controls and rejects components that declare additional
 builders, including the unrestricted Tessera vocabulary. The [widget controls](../packages/mod-ui/src/controls.ts)
-compose boxes, text, images and pressables. The web frame renders those parts in the DOM.
-On Rune, an isolated helper sends the parts and their events to the native host, which supplies the
-theme and icon artwork.
+compose boxes, text, images and pressables. An isolated helper sends the parts and their events to
+Bark, which supplies the theme and icon artwork.
 
 ### Compose an HTML view
 
 Import Effect and Effect UI through `@bark/mod-ui` so Bark supplies its bundled runtime.
 `Mod.view` returns a layer. Its second argument can be plain props or an Effect that loads them.
 Use `Layer.provide` to supply your own services. `Mod.run` supplies `Mod.Host`, launches the layer
-and interrupts it when the frame closes. You can also use `BrowserHost.mount` with the exported
-`root`. The optional `kit(h)` builders accept the same attributes, events and children as `h`.
+and interrupts it when the view closes. The optional `kit(h)` builders accept the same attributes, events and children as `h`.
 
 | Use           | Primitives                                                      |
 | ------------- | --------------------------------------------------------------- |
@@ -433,13 +424,8 @@ element. Another call to `styled` or `.style()` replaces the element’s inline 
 | `width`, `height`          | Nonnegative finite numbers in logical units                                              |
 | `expand`                   | Boolean. Use `true` for controls that share the remaining space in a row.                |
 
-The [shared resolver](../packages/mod-ui/src/style.ts) turns typography and spacing into numbers.
-Theme colors stay symbolic so the host can follow a window’s appearance. The HTML renderer uses
-CSS pixels. The [SwiftUI adapter](../packages/mod-ui/native/BarkStyle.swift) uses points and
-maps weight 550 to medium. On macOS, `bun run mod:check-swiftui` compiles the adapter and renders
-sample styles from TypeScript offscreen. This checks style portability only. Bark still runs
-widget components, events and commands in the isolated HTML frame. HTML-specific CSS remains
-available through `.style()` for effects outside the portable set.
+The [resolver](../packages/mod-ui/src/style.ts) turns typography and spacing into numbers.
+Theme colors stay symbolic so Bark can follow a window’s appearance.
 
 ### Feed updates
 
@@ -447,7 +433,7 @@ For live data, add a [feed](#live-data) and `rows` to the same sidebar. `Mod.sna
 current snapshot as an Effect. Use `Subscription.make` with `Mod.updates.pipe(Stream.map(...))`
 to map initial data and refreshes to messages. Each snapshot contains projected `rows`, `status`
 and the raw `shared` JSON string or `null`. Use `Mod.state` for typed access. Bark keeps the name, refresh
-button and failure indicator outside the frame. The [weather example](../packages/mod-ui/examples/weather/widget.ts)
+button and failure indicator outside the view. The [weather example](../packages/mod-ui/examples/weather/widget.ts)
 mixes custom temperature typography with a themed switch. The unit choice survives feed updates.
 
 Existing bundles can keep using `render`, `defineMod`, `data`, `watchData` and `share`.
@@ -456,16 +442,14 @@ Those helpers still expose decoded, untyped shared values.
 ### Trust and limits
 
 Widgets execute JavaScript. Review the source and install code you trust. A widget can draw arbitrary
-controls, read input inside its frame and consume CPU. Never enter passwords into one.
-Bark isolates the frame from its own document and IPC bridge. The frame policy blocks direct fetches,
-remote scripts, popups and form submissions. Bundle dependencies inline and keep the script within
-32,768 characters. Site scripts and ordinary palette links remain separate manifest contributions.
+controls, read input inside its view and consume CPU. Never enter passwords into one.
+Bark runs it in a helper process with no DOM, network, Node or IPC bridge. Bundle dependencies inline and
+keep the script within 32,768 characters. Site scripts and ordinary palette links remain separate manifest contributions.
 
-Bark owns navigation, window creation and the command header. Each frame has a dedicated message port
-that can send a shared value or request Back from a command. It has no shell command API.
-The SDK ships with this repository. The isolated widget runtime pins the Effect UI build
-used by Tessera independently of the browser UI. The runtime includes Tessera under
-[its own license](https://github.com/MapleTechLabs/tessera/blob/v0.3.0/LICENSE).
+Bark owns navigation, window creation and the command header. Each view can
+send a shared value or request Back from a command. It has no shell command API.
+The SDK ships with this repository. The widget runtime includes Tessera under
+[its own license](https://github.com/MapleTechLabs/tessera/blob/main/LICENSE).
 
 ## Live data
 

@@ -2,9 +2,12 @@
 import {
 	afterFlightMs,
 	bob,
+	easeOutCurve,
 	glideRatio,
+	glides,
 	lift,
 	pulse,
+	raised,
 	sequences,
 	spinnerMs,
 	springs,
@@ -12,9 +15,8 @@ import {
 	sweepMs,
 	tweens,
 	type Beat,
+	type RestPose,
 } from "./sheets/Motion.ts"
-import { easeOutCurve } from "./sheets/Travel.ts"
-import type { RestPose } from "./sheets/Slice.ts"
 
 const name = (key: string) => key.replaceAll(/([a-z])([A-Z])/g, "$1_$2").toUpperCase()
 const num = (n: number) => {
@@ -38,10 +40,8 @@ const spring = ({ k, c }: { k: number; c: number }) => {
 	const bounce = ratio <= 1 ? 1 - ratio : 1 / ratio - 1
 	return `Spring::new(${num((2 * Math.PI) / omega)}, ${num(bounce)})`
 }
-const pose = (value: RestPose = {}) => {
-	if (value.turn || value.x) throw new Error("Surface motion supports vertical travel, scale and opacity")
-	return `Pose { opacity: ${num(value.opacity ?? 1)}, scale: ${num(value.scale ?? 1)}, y: ${num(value.y ?? 0)} }`
-}
+const pose = (value: RestPose) =>
+	`Pose { opacity: ${num(value.opacity ?? 1)}, scale: ${num(value.scale ?? 1)}, y: ${num(value.y ?? 0)} }`
 
 function sequence(key: string, beats: readonly Beat[]) {
 	let previous = -1
@@ -80,6 +80,10 @@ export const rustMotion = () => [
 	),
 	`    pub const EASE_OUT: Easing = Easing::cubic(${easeOutCurve.map(num).join(", ")});`,
 	"    pub const FOLDS: SpringPair = SpringPair::new(UNFOLD, FOLD);",
+	`    pub const ROW_GLIDE: f64 = ${seconds(glides.row)};`,
+	`    pub const KNOB_GLIDE: f64 = ${seconds(glides.knob)};`,
+	`    pub const RAISED_SCALE: f32 = ${num(raised.scale)};`,
+	`    pub const RAISED_TURN: f32 = ${num(raised.turn)};`,
 	`    pub const RESIZE: f32 = ${num(glideRatio / 1000)};`,
 	`    pub const LIFT_ROW: f32 = ${num(lift.row)};`,
 	`    pub const LIFT_TILE: f32 = ${num(lift.tile)};`,

@@ -3,7 +3,7 @@
  * Each extension renders its native Rune surface (`te-*`, `site-*`, `boost-*`) with full ARIA and
  * pointer/input semantics while its screen is `barkScreen`.
  */
-import { UI } from "@mapletechlabs/tessera/ui"
+import { extension } from "@mapletechlabs/tessera"
 import { ThemeTexture } from "@bark/protocol"
 import { Schema } from "effect"
 import { ariaFlag } from "../aria.ts"
@@ -33,7 +33,7 @@ const ThemePlaceData = Schema.Union([
 	Schema.TaggedStruct("Import", {}),
 ])
 
-export const ThemeEditorOverlay = UI.extension({
+export const ThemeEditorOverlay = extension({
 	name: "bark.themeEditorOverlay",
 	props: Schema.Struct({
 		open: Schema.Boolean,
@@ -128,7 +128,7 @@ const SiteCodeEditorData = Schema.Struct({
 	changed: Schema.Boolean,
 })
 
-export const SiteControlsOverlay = UI.extension({
+export const SiteControlsOverlay = extension({
 	name: "bark.siteControlsOverlay",
 	props: Schema.Struct({
 		open: Schema.Boolean,

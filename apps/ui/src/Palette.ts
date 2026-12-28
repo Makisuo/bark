@@ -42,7 +42,7 @@ import {
 } from "@bark/protocol"
 import { Component, Renderer, Subscription, UiSchema } from "@effect/ui"
 import { HtmlSubscription } from "@effect/ui/html"
-import { UI, TesseraCommand, TextField } from "@mapletechlabs/tessera/ui"
+import { TesseraCommand, TextField } from "@mapletechlabs/tessera"
 import { Clock, Effect, Layer, Match, Result, Schema, Stream } from "effect"
 import { barkScreen } from "./tessera/screen.ts"
 import { barkThemes, paletteStyles, panelStyles } from "./design/index.ts"
@@ -1094,7 +1094,7 @@ export const PaletteNoDeps = PaletteDef.make({
 		const route = hasOverlay(browser, "Palette") ? browser.overlay.mod : undefined
 		const completion = open && !route ? completionOf(model) : null
 		const command = browser !== null && route ? CommandView(h, browser, route, open) : undefined
-		const sheet = h.sheet.annotate(UI.Presentation, "custom")
+		const sheet = h.sheet
 		return (command ? sheet.annotate(CommandHeight, command.height) : sheet)
 			.theme(barkThemes.palette)
 			.style(panelStyles.paletteCommandPanel)

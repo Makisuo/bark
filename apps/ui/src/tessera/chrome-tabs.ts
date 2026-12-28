@@ -4,7 +4,7 @@
  * Views pass pure domain state; all HTML elements, Rune classes, drag handles, and ARIA stay here.
  */
 import type { View } from "@effect/ui"
-import { UI } from "@mapletechlabs/tessera/ui"
+import { extension } from "@mapletechlabs/tessera"
 import { Schema } from "effect"
 import { ariaFlag } from "../aria.ts"
 import { DECLARED, DRAG_HANDLE, NativeClass, nativeAttributes } from "../native-contract.ts"
@@ -36,7 +36,7 @@ const DropEdge = Schema.Literals(["none", "before", "after"])
 const DropState = Schema.Literals(["none", "before", "after", "onto"])
 
 /** Drop-target wrapper for Favorites, Pinned, Today, or an empty Pinned folder. */
-export const TabDropArea = UI.extension({
+export const TabDropArea = extension({
 	name: "bark.tabDropArea",
 	content: "elements",
 	props: Schema.Struct({
@@ -52,7 +52,7 @@ export const TabDropArea = UI.extension({
 })
 
 /** Tab list container (`favorites` grid, `tabs` list, `group` sublist, or `folderChildren` sublist). */
-export const TabList = UI.extension({
+export const TabList = extension({
 	name: "bark.tabList",
 	content: "elements",
 	props: Schema.Struct({
@@ -65,7 +65,7 @@ export const TabList = UI.extension({
 })
 
 /** Inline rename row under the Favorites grid (holds the tab's favicon and InlineNameField child). */
-export const FavoriteRenameRow = UI.extension({
+export const FavoriteRenameRow = extension({
 	name: "bark.favoriteRenameRow",
 	content: "elements",
 	props: Schema.Struct({
@@ -76,7 +76,7 @@ export const FavoriteRenameRow = UI.extension({
 })
 
 /** Inline rename wrapper inside a Pinned tab row (holds the tab's favicon and InlineNameField child). */
-export const TabRenameSlot = UI.extension({
+export const TabRenameSlot = extension({
 	name: "bark.tabRenameSlot",
 	content: "elements",
 	props: Schema.Struct({
@@ -88,7 +88,7 @@ export const TabRenameSlot = UI.extension({
 })
 
 /** Inline rename text field for a tab or Pinned folder (`TabNameInput` / `FolderNameInput`). */
-export const InlineNameField = UI.extension({
+export const InlineNameField = extension({
 	name: "bark.inlineNameField",
 	props: Schema.Struct({
 		kind: Schema.Literals(["tab", "folder"]),
@@ -106,7 +106,7 @@ export const InlineNameField = UI.extension({
 })
 
 /** A single Favorite tile (local or shared from another profile) in the Favorites grid. */
-export const FavoriteTileItem = UI.extension({
+export const FavoriteTileItem = extension({
 	name: "bark.favoriteTile",
 	props: Schema.Struct({
 		tabId: Schema.String,
@@ -136,7 +136,7 @@ export const FavoriteTileItem = UI.extension({
 })
 
 /** Placeholder gap tile in the Favorites grid while dragging a tab over it. */
-export const FavoriteGapSlot = UI.extension({
+export const FavoriteGapSlot = extension({
 	name: "bark.favoriteGap",
 	props: Empty,
 	events: {
@@ -154,7 +154,7 @@ const PinAwayData = Schema.Struct({
 })
 
 /** A Pinned or Today tab row (handles drag/drop, pin-home, mute, close/archive, and optional rename slot child). */
-export const TabRowItem = UI.extension({
+export const TabRowItem = extension({
 	name: "bark.tabRow",
 	content: "elements",
 	props: Schema.Struct({
@@ -210,7 +210,7 @@ const SplitMemberData = Schema.Struct({
 })
 
 /** A Split View row in Pinned or Today showing its member tabs side by side. */
-export const SplitTabRowItem = UI.extension({
+export const SplitTabRowItem = extension({
 	name: "bark.splitTabRow",
 	props: Schema.Struct({
 		firstTabId: Schema.String,
@@ -233,7 +233,7 @@ export const SplitTabRowItem = UI.extension({
 })
 
 /** A Pinned folder container item (holds PinnedFolderHeader, PinnedFolderBody, and optional collapsed active row). */
-export const PinnedFolderItem = UI.extension({
+export const PinnedFolderItem = extension({
 	name: "bark.pinnedFolder",
 	content: "elements",
 	props: Schema.Struct({
@@ -244,7 +244,7 @@ export const PinnedFolderItem = UI.extension({
 })
 
 /** Draggable/droppable header of a Pinned folder (supports `.ref(HoveredFolderHeader)` and InlineNameField child). */
-export const PinnedFolderHeader = UI.extension({
+export const PinnedFolderHeader = extension({
 	name: "bark.pinnedFolderHeader",
 	content: "elements",
 	props: Schema.Struct({
@@ -269,7 +269,7 @@ export const PinnedFolderHeader = UI.extension({
 })
 
 /** Collapsible body of a Pinned folder whose children are its nested rows. */
-export const PinnedFolderBody = UI.extension({
+export const PinnedFolderBody = extension({
 	name: "bark.pinnedFolderBody",
 	content: "elements",
 	props: Schema.Struct({
@@ -279,7 +279,7 @@ export const PinnedFolderBody = UI.extension({
 })
 
 /** A Today tab group (coloured header with count and close trigger, plus optional TabList child when open). */
-export const TabGroupItem = UI.extension({
+export const TabGroupItem = extension({
 	name: "bark.tabGroup",
 	content: "elements",
 	props: Schema.Struct({
@@ -307,7 +307,7 @@ const LiveFolderItemData = Schema.Struct({
 })
 
 /** Container holding a profile's live folders above Pinned tabs. */
-export const LiveFolderList = UI.extension({
+export const LiveFolderList = extension({
 	name: "bark.liveFolderList",
 	content: "elements",
 	props: Empty,
@@ -315,7 +315,7 @@ export const LiveFolderList = UI.extension({
 })
 
 /** A live folder above Pinned (e.g. GitHub Pull Requests) with status indicator and item list. */
-export const LiveFolderCard = UI.extension({
+export const LiveFolderCard = extension({
 	name: "bark.liveFolder",
 	props: Schema.Struct({
 		name: Schema.String,
@@ -335,7 +335,7 @@ export const LiveFolderCard = UI.extension({
 })
 
 /** Floating card following the pointer during a tab drag (morphing between Row and Favorite Tile). */
-export const DragGhostCard = UI.extension({
+export const DragGhostCard = extension({
 	name: "bark.dragGhost",
 	props: Schema.Struct({
 		tabId: Schema.String,

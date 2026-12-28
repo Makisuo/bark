@@ -1,16 +1,14 @@
 import { MOD_STATE_LIMIT, ShellCommand, type ModView, type BrowserState } from "@bark/protocol"
 import { tablerIcons } from "@bark/mod-ui/icons"
-import { Style, widgetRecipes } from "@bark/mod-ui/style"
+import { Style } from "@bark/mod-ui/style"
+import { controls } from "@bark/mod-ui/vocabulary"
 import { Equal, Option, Schema } from "effect"
 import { nativeStyle, type ShellStyle } from "./Styles.ts"
 import { resolveWidgetColor, resolveWidgetStyle, type WidgetColorToken } from "./WidgetDesign.ts"
 import type { Node, Input } from "./Host.ts"
 import { numberRow, WIDGET_CONTROL_ACTIONS } from "./Wire.ts"
 
-/**
- * What a widget whose own code failed says in its box: the words the web's runtime leaves there
- * (`packages/mod-ui/src/runtime.ts`).
- */
+/** What a widget whose own code failed says in its box. */
 const BROKEN = "Widget could not start. Check its code in Settings."
 
 /** What one helper may send. Past a hard limit the widget alone is replaced by "Widget unavailable". */
@@ -86,7 +84,7 @@ interface Scope {
 const inherited = ["size", "weight", "tracking", "color", "leading", "numeric", "family", "upper"]
 const cut = (value: string) =>
 	value.length > WIDGET_LIMITS.text ? value.slice(0, WIDGET_LIMITS.text) + "…" : value
-// `packages/mod-ui/src/styles.ts`, part by part. Extra geometry the style language has no word
+// How each part of a mod's `kit` looks. Extra geometry the style language has no word
 // for (minimum heights, rules, the menu's anchor) is added in `kit` below.
 const kitStyles = new Map<string, ShellStyle>(
 	Object.entries({
@@ -99,7 +97,7 @@ const kitStyles = new Map<string, ShellStyle>(
 		"bk-spacer": { expand: true },
 		"bk-list": { layout: "column", gap: 2 },
 		"bk-item": { layout: "row", gap: 6, inset: [6, 8, 6, 8], radius: 7 },
-		// The rule over the actions takes a pixel of its own on the web, above the 10 of padding.
+		// The rule over the actions takes a pixel of its own, above the 10 of padding.
 		"bk-actions": { layout: "row", gap: 6, justify: "end", inset: [11, 0, 0, 0], margin: [5, 0, 0, 0] },
 		"bk-key": { background: "key", radius: 4, inset: [0, 5, 0, 5] },
 		"bk-field": { background: "field", radius: 7, inset: [5, 9, 5, 9], shadow: "field" },
@@ -122,16 +120,13 @@ const headings = new Map<string, string>(
 	}),
 )
 
-// The artwork Tessera's web host draws for each icon name, so a mod's button shows the same shape here.
-const icons = new Map<string, string>(Object.entries(tablerIcons))
-
 const pad = (out: Attrs, x: number, y = 0) => {
 	out["padding-left"] = out["padding-right"] = String(x)
 	if (y) out["padding-top"] = out["padding-bottom"] = String(y)
 }
 
-/** Only Hazel recipe inputs and named artwork cross the helper boundary. */
-const recipes = new Set<string>(widgetRecipes)
+/** Only a control's own options and named artwork cross the helper boundary. */
+const recipes = new Set<string>(Object.keys(controls))
 function tessera(p: Part, scope: Scope, bar: boolean): Look | undefined {
 	const { tag, attrs: a } = p
 	if (tag !== "ts:box" && tag !== "ts:text" && tag !== "ts:pressable" && tag !== "ts:image")
@@ -190,8 +185,8 @@ function tessera(p: Part, scope: Scope, bar: boolean): Look | undefined {
 			Object.assign(out, {
 				switch: on("checked") ? "on" : "off",
 				switchSize: "40 24 3",
-				switchTrack: ink("toggle-track"),
-				switchEdge: ink("toggle-edge"),
+				switchTrack: ink("pressed"),
+				switchEdge: ink("line"),
 			})
 		if (name === "progress" && a.appearance !== "meter" && scope.attrs.axis !== "row") delete out.grow
 	}
@@ -202,7 +197,7 @@ function tessera(p: Part, scope: Scope, bar: boolean): Look | undefined {
 			attrs: {
 				...(part && { grow: "1" }),
 				height: line.height ?? "1",
-				fill: line.fill ?? ink("border"),
+				fill: line.fill ?? ink("line"),
 			},
 			wraps,
 			recipe: root,
@@ -220,14 +215,14 @@ function tessera(p: Part, scope: Scope, bar: boolean): Look | undefined {
 			if (root.appearance !== "checkbox") out.hidden = "1"
 			else out.height = out.minHeight ?? "24"
 		}
-		if (part === "box" && !on("checked") && !on("indeterminate")) out.border = out.ring ?? ink("input")
+		if (part === "box" && !on("checked") && !on("indeterminate")) out.border = out.ring ?? ink("box-ring")
 	}
 	if (part === "track") {
 		const value = Number(a.fraction)
 		Object.assign(out, {
 			height: out.minHeight ?? (root.appearance === "meter" ? "4" : "6"),
 			radius: "3",
-			fill: out.fill ?? ink("secondary"),
+			fill: out.fill ?? ink("key"),
 			label: cut(a.label ?? ""),
 			progress: String(Number.isFinite(value) ? Math.min(100, Math.max(0, value * 100)) : 0),
 		})
@@ -237,13 +232,13 @@ function tessera(p: Part, scope: Scope, bar: boolean): Look | undefined {
 		const size =
 			out.width ??
 			(part === "mark" || part === "remove" ? "16" : name === "button" && part === "icon" ? "20" : "12")
-		const glyph = a.glyph && icons.get(a.glyph)
+		const glyph = a.glyph && tablerIcons.get(a.glyph)
 		if (a.spinner) {
 			Object.assign(out, {
 				spinner: "1",
 				width: "14",
 				height: "14",
-				color: scope.attrs.color ?? ink("muted-fg"),
+				color: scope.attrs.color ?? ink("muted"),
 			})
 			if (a.over === "true") out.pin = numberRow("pin", [0, 0, 0, 0])
 		} else if (glyph)
@@ -251,7 +246,7 @@ function tessera(p: Part, scope: Scope, bar: boolean): Look | undefined {
 				glyph,
 				width: size,
 				height: size,
-				color: out.color ?? scope.attrs.color ?? ink("muted-fg"),
+				color: out.color ?? scope.attrs.color ?? ink("muted"),
 			})
 		else out.hidden = "1"
 		if (part === "remove") {
@@ -262,7 +257,7 @@ function tessera(p: Part, scope: Scope, bar: boolean): Look | undefined {
 	return { tag: element, attrs: out, wraps, recipe: root }
 }
 
-/** A Bark kit part or a plain HTML element, from `packages/mod-ui/src/styles.ts`. */
+/** A Bark kit part or a plain HTML element. */
 function kit(p: Part, bar: boolean, inside: ReadonlySet<string>, flows: boolean, inRow: boolean): Look {
 	const ink = (name: string) => (bar ? "bar-" : "ink-") + name
 	const textColor = ink("text")
@@ -334,7 +329,7 @@ function kit(p: Part, bar: boolean, inside: ReadonlySet<string>, flows: boolean,
 		}
 	}
 	Object.assign(out, nativeStyle({ ...style, ...own }, bar))
-	// A fill of the mod's own is an inline style on the web, which no `:hover` rule repaints.
+	// A fill of the mod's own stays as it is under the pointer.
 	if (own?.background) {
 		delete out.hover
 		delete out.press
@@ -422,7 +417,7 @@ function appearance(p: Part, scope: Scope, bar: boolean, inside: ReadonlySet<str
 	return { ...look, attrs: out }
 }
 
-/** The margin a widget's own document has on the web (`body` in `styles.ts`), by surface. */
+/** The margin around a widget, by surface. */
 const frame = (surface: string): Attrs => {
 	const fill = { axis: "column", grow: "1" }
 	const inset = (top: number, sides: number, bottom: number) => ({
@@ -583,11 +578,9 @@ export function attachWidget(launch: Launch, owner: Node, browser: BrowserState,
 		const root = place("root", "div", frame(surface ?? ""), owner)
 		const start = base()
 		if (message !== undefined) {
-			// The web's words stand as the web sets them, in the widget's own text. The host's are a note.
+			// A widget whose own code failed says so in its own text. A limit it met is a note.
 			const look: Attrs =
-				message === BROKEN
-					? { wrap: "1" }
-					: { size: "12", color: resolveWidgetColor("muted-fg", bar()) }
+				message === BROKEN ? { wrap: "1" } : { size: "12", color: resolveWidgetColor("muted", bar()) }
 			place("notice", "text", { ...start.attrs, ...look, title: message }, root, message)
 		}
 		const scopes = new Map<number, Scope>()
@@ -609,7 +602,7 @@ export function attachWidget(launch: Launch, owner: Node, browser: BrowserState,
 					actions: "1",
 					pin: numberRow("pin", [null, null, 0, SUMMARY_HEIGHT + 6]),
 					width: "205",
-					border: resolveWidgetColor("border", bar()),
+					border: resolveWidgetColor("line", bar()),
 					lift: "1",
 					scroll: "1",
 					maxHeight: String(Math.max(60, (Number.isFinite(room) ? room : 420) - 60)),
@@ -672,7 +665,7 @@ export function attachWidget(launch: Launch, owner: Node, browser: BrowserState,
 		stop()
 	}
 	// One widget's fault: end its helper, say so in its own box and try again a few times. `broken` is
-	// its own code throwing, which the web's runtime reports too. The rest are limits only this host has.
+	// its own code throwing. The rest are limits the host has.
 	function fail(broken = false) {
 		if (closed || !helper) return
 		if (performance.now() - started > WIDGET_LIMITS.healthy) failures = 0

@@ -1,17 +1,26 @@
 import { View } from "@effect/ui"
 import { TestHost } from "@effect/ui/testing"
+import {
+	ANNOTATIONS_PROP,
+	Host as TesseraHost,
+	KEY_PROP,
+	STYLE_PROP,
+	THEME_PROP,
+	type NoTextInput,
+	type TesseraTags,
+} from "@mapletechlabs/tessera"
+import { kitTokens } from "@mapletechlabs/tessera/kit/style"
 import { createTheme, style, StyleContractError } from "@mapletechlabs/tessera/style"
-import { UI } from "@mapletechlabs/tessera/ui"
-import { hazelTokens } from "@mapletechlabs/tessera/ui/hazel"
 import { Effect } from "effect"
 import { expect, it } from "vitest"
 import { barkDesign } from "../design/Tokens.ts"
 import { runPlay } from "../test-play.ts"
 import { bark } from "./screen.ts"
 import { TabLayout } from "./presentation.ts"
+import type { BarkControl, elements } from "./vocabulary.ts"
 
-const h = bark.vocabulary.tags as Pick<UI.TesseraTags<never>, UI.CoreKey>
-const build = (key: UI.CoreKey) => View.build(h[key], [])
+const h = bark.vocabulary.tags as Pick<TesseraTags<typeof elements, never>, BarkControl>
+const build = (key: BarkControl) => View.build(h[key], [])
 
 it("lowers the fluent controls before they enter the renderer", () => {
 	for (const [key, tag] of [
@@ -33,7 +42,7 @@ it("lowers the fluent controls before they enter the renderer", () => {
 })
 
 it("keeps a field across edits and replaces its editor when the field kind changes", () => {
-	const identity = (child: UI.NoTextInput<never>) => {
+	const identity = (child: NoTextInput<never>) => {
 		const first = View.build(h.stack.children(child), []).children[0]
 		if (first?._tag !== "Element") throw new Error("Missing field")
 		return first.elementKey
@@ -63,26 +72,16 @@ it("retains style hooks, row identity and shortcut labels on primitive buttons",
 	})
 })
 
-it("rejects required system controls on mount and update, and keeps optional hints off HTML", () =>
+it("keeps an annotation it doesn't know off the HTML", () =>
 	runPlay(
 		Effect.gen(function* () {
 			const { host } = yield* TestHost.TestHost
 			const toggle = build("toggle")
-			const required = { [UI.Presentation.key]: "system" }
-			expect(() => host.createElement(toggle.tag, { ...toggle.props, annotations: required })).toThrow(
-				/System presentation unavailable for ts:pressable/,
-			)
 			const node = host.createElement(toggle.tag, toggle.props)
-			host.setProp(node, UI.ANNOTATIONS_PROP, {
-				[UI.Presentation.key]: "adaptive",
-				"apple.symbol": "bell",
-			})
+			host.setProp(node, ANNOTATIONS_PROP, { "apple.symbol": "bell" })
 			if (node._tag !== "Element") throw new Error("Missing toggle")
 			expect(node.attrs).not.toHaveProperty("data-annotations")
 			expect(node.props).not.toHaveProperty("annotations")
-			expect(() => host.setProp(node, UI.ANNOTATIONS_PROP, required)).toThrow(
-				/System presentation unavailable for ts:pressable/,
-			)
 		}),
 	))
 
@@ -100,10 +99,10 @@ it("uses the current tab layout independently of tint and restores a strip after
 			host.setProp(node, "args", { tabs: [{ id: "a", label: "General", tint: "gray" }] })
 			expect(indicator()).toBeUndefined()
 			host.setProp(node, "args", { tabs: [{ id: "a", label: "General" }] })
-			host.setProp(node, UI.ANNOTATIONS_PROP, { [TabLayout.key]: "sidebar" })
+			host.setProp(node, ANNOTATIONS_PROP, { [TabLayout.key]: "sidebar" })
 			expect(node.attrs["aria-orientation"]).toBe("vertical")
 			expect(indicator()).toBeDefined()
-			host.setProp(node, UI.ANNOTATIONS_PROP, undefined)
+			host.setProp(node, ANNOTATIONS_PROP, undefined)
 			expect(node.attrs["aria-orientation"]).toBeUndefined()
 			expect(indicator()).toBeUndefined()
 		}),
@@ -113,12 +112,12 @@ it("distinguishes a requested scroll from verified row placement", () =>
 	runPlay(
 		Effect.gen(function* () {
 			const { host } = yield* TestHost.TestHost
-			const commands = yield* UI.Host
+			const commands = yield* TesseraHost
 			const listView = build("list")
 			const list = host.createElement(listView.tag, listView.props)
 			const itemView = build("item")
 			const row = host.createElement(itemView.tag, itemView.props)
-			host.setProp(row, UI.KEY_PROP, "match")
+			host.setProp(row, KEY_PROP, "match")
 			host.insertBefore(list, row, undefined)
 			yield* commands.scrollTo(list, { to: "start" })
 			yield* commands.scrollTo(list, { key: "match" })
@@ -141,8 +140,8 @@ it("rejects unbranded styles and foreign themes at runtime in the shared Tessera
 			const listView = build("list")
 			const list = host.createElement(listView.tag, listView.props)
 			const rogueStyle = style({ background: "#ff00ff" })
-			const foreignTheme = createTheme(hazelTokens, { name: "foreign" })
-			expect(() => host.setProp(list, UI.STYLE_PROP, rogueStyle)).toThrow(StyleContractError)
-			expect(() => host.setProp(list, UI.THEME_PROP, foreignTheme)).toThrow(StyleContractError)
+			const foreignTheme = createTheme(kitTokens, { name: "foreign" })
+			expect(() => host.setProp(list, STYLE_PROP, rogueStyle)).toThrow(StyleContractError)
+			expect(() => host.setProp(list, THEME_PROP, foreignTheme)).toThrow(StyleContractError)
 		}),
 	))

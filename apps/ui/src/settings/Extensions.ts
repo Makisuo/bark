@@ -22,7 +22,7 @@ import {
 	supports,
 } from "@bark/protocol"
 import { Component, UiSchema } from "@effect/ui"
-import { TextField, UI } from "@mapletechlabs/tessera/ui"
+import { type NoTextInput, TextField } from "@mapletechlabs/tessera"
 import { Match, Result, Schema } from "effect"
 import { barkScreen } from "../tessera/screen.ts"
 import { listingFor, searchStore, storeManifest } from "../mods/store.ts"
@@ -145,7 +145,7 @@ const ExtensionsDef = barkScreen({
 	events: DraftEvents,
 })
 type H = Component.Helper<typeof ExtensionsDef>
-type Child = UI.NoTextInput<typeof ExtensionsMessage.Type>
+type Child = NoTextInput<typeof ExtensionsMessage.Type>
 type Up = Component.Update<
 	ExtensionsModel,
 	typeof ExtensionsMessage.Type,

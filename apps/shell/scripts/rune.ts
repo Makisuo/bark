@@ -235,14 +235,12 @@ const cefFramework = (stock: string) => {
  * (`--fixture`, `--stream`: the `offscreen` feature). Every other build has them.
  */
 const ship = process.argv.includes("--ship")
-const settingsPlayer = process.env.BARK_SETTINGS_PLAYER !== "0"
 // A shipped build embeds no Info.plist of its own beside the bundle's (`build.rs`).
 process.env.BARK_RUNE_SHIP = ship ? "1" : "0"
 const features = [
 	...(chromium ? ["chromium"] : []),
 	...(process.platform === "win32" ? ["windows-bootstrap"] : []),
 	...(ship ? [] : ["offscreen"]),
-	...(settingsPlayer ? ["settings-player"] : []),
 ]
 // cef-dll-sys builds CEF's C++ wrapper with CMake's Ninja generator. Without either, Cargo stops deep in its
 // output with a CMake error that names neither.
@@ -313,7 +311,6 @@ const compile = async (entry: string, name: string, trial: boolean) => {
 		// The icons a mod's widget names are drawn from Tabler's artwork, which the executable carries.
 		banner: `/*! Tabler Icons\n${tablerLicense}*/`,
 		define: {
-			"process.env.BARK_SETTINGS_PLAYER": settingsPlayer ? '"1"' : '"0"',
 			"process.env.BARK_TRIAL_SMOKE": trial ? '"1"' : '"0"',
 			// The version an installed Bark says it is (`Desktop.version`); a run from the workspace says "dev".
 			"process.env.BARK_VERSION": JSON.stringify(shell.version),

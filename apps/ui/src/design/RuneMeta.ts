@@ -21,8 +21,6 @@ export interface RuneBehaviorMeta {
 	readonly rich?: true
 	readonly focusFill?: "well"
 	readonly hot?: true
-	readonly hotPose?: string
-	readonly selectedTurn?: string
 }
 
 const runeMetaRegistry = new WeakMap<Style, RuneBehaviorMeta>()

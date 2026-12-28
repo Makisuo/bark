@@ -23,7 +23,7 @@
 			},
 			"ui": {
 				"@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9a74c82",
-				"@mapletechlabs/tessera": "https://codeload.github.com/MapleTechLabs/tessera/tar.gz/015be2c904eb56b344f7f501a79853a99d576541"
+				"@mapletechlabs/tessera": "https://codeload.github.com/MapleTechLabs/tessera/tar.gz/2067fa599f0e73d80274d2c31de31d4e960c31b7"
 			},
 			"tooling": {
 				"typescript": "^7.0.2"
@@ -56,7 +56,6 @@
 		"evals": "bun evals/run.ts",
 		"blocklist": "bun scripts/blocklist.ts",
 		"mod:pack": "bun scripts/pack-mod.ts",
-		"mod:check-swiftui": "bun scripts/check-mod-styles.ts",
 		"contract:rune": "bun apps/ui/scripts/contract-rune.ts",
 		"bench:shell": "bun apps/shell/scripts/bench-shell.ts",
 		"bench:ui": "bun apps/ui/src/rune/bench-ui.ts",
@@ -80,8 +79,5 @@
 	"engines": {
 		"bun": ">=1.5.0"
 	},
-	"packageManager": "bun@canary",
-	"patchedDependencies": {
-		"@mapletechlabs/tessera@https://codeload.github.com/MapleTechLabs/tessera/tar.gz/015be2c904eb56b344f7f501a79853a99d576541": "patches/tessera-ui-exports.patch"
-	}
+	"packageManager": "bun@canary"
 }

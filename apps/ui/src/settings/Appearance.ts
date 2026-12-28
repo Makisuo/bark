@@ -14,7 +14,7 @@ import {
 	ThemeMode,
 } from "@bark/protocol"
 import { Component, UiSchema } from "@effect/ui"
-import { type IconName } from "@mapletechlabs/tessera/ui"
+import type { IconName } from "../tessera/vocabulary.ts"
 import { Match, Schema } from "effect"
 import { barkScreen } from "../tessera/screen.ts"
 import { isMac } from "../keys.ts"
@@ -240,11 +240,9 @@ export const AppearanceSettings = AppearanceDef.make({
 						.appearance("sidebar")
 						.title(`Theme for ${profile?.name ?? "this profile"}`)
 						.children(
-							h.grid
-								.columns("auto")
-								.children(
-									pickableThemes(browser.themes).map((each) => ThemeCard(h, each, browser)),
-								),
+							h.grid.children(
+								pickableThemes(browser.themes).map((each) => ThemeCard(h, each, browser)),
+							),
 							h.stack
 								.style(settingsStyles.groupFoot())
 								.axis("horizontal")

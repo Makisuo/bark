@@ -41,7 +41,6 @@ mod reader;
 mod reveal;
 mod rows;
 mod select;
-#[cfg(feature = "settings-player")]
 mod settings_player;
 mod shader;
 mod shell;

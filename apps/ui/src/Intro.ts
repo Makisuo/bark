@@ -8,7 +8,6 @@
 import { BrowserState, hasOverlay, Scheme, ShellCommand } from "@bark/protocol"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { HtmlSubscription } from "@effect/ui/html"
-import { UI } from "@mapletechlabs/tessera/ui"
 import { Effect, Layer, Match, Schema, Stream } from "effect"
 import { barkScreen } from "./tessera/screen.ts"
 import { INTRO_BEATS } from "./introBeats.ts"
@@ -229,7 +228,6 @@ const IntroNoDeps = IntroDef.make({
 		const active = model.phase !== "Starting" && model.phase !== "Idle"
 		const stepping = isStepping(model.phase)
 		return h.dialog
-			.annotate(UI.Presentation, "custom")
 			.annotate(IntroCover, {
 				phase: model.phase,
 				dark: model.scheme === "Dark",

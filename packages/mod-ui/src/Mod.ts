@@ -9,7 +9,7 @@ export const Route = Schema.Struct({ surface: Surface, command: Schema.String })
 export type Route = typeof Route.Type
 export type Snapshot = Omit<WidgetData, "shared"> & { readonly shared: string | null }
 
-/** The public callback API reads the same snapshot as Mod.updates in both hosts. */
+/** The public callback API reads the same snapshot as Mod.updates. */
 export function widgetData(ref: SubscriptionRef.SubscriptionRef<Snapshot>) {
 	const read = (snapshot: Snapshot): WidgetData => ({
 		...snapshot,

@@ -27,7 +27,6 @@ pub(crate) struct Tree {
     pub(crate) intro: Option<intro::Scene>,
     pub(crate) probe: Option<(String, bool)>,
     pub(crate) nodes: HashMap<Id, Item>,
-    #[cfg(feature = "settings-player")]
     pub(crate) settings: RefCell<crate::settings_player::Player>,
     pub(crate) click: std::cell::Cell<Option<Id>>,
     pub(crate) patch_ms: std::cell::Cell<f64>,
@@ -171,9 +170,8 @@ impl Tree {
     }
 
     fn apply_patch(&mut self, patch: Patch, animate: bool) {
-        // Compare the same attributes we store. A fallback motion removed by
-        // a player must not start a second animation in Rune's transaction.
-        #[cfg(feature = "settings-player")]
+        // Compare the same attributes we store: a glide Settings plays itself must
+        // not start a second animation in Rune's transaction.
         let patch = self.settings.get_mut().bind(patch);
         if animate {
             self.prepare_motion(&patch);

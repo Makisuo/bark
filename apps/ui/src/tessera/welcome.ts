@@ -4,7 +4,7 @@
  * contract while `Onboarding.ts` is `barkScreen`.
  */
 import type { View } from "@effect/ui"
-import { UI } from "@mapletechlabs/tessera/ui"
+import { extension } from "@mapletechlabs/tessera"
 import { Equal, Schema } from "effect"
 import { ariaFlag } from "../aria.ts"
 import { NativeClass } from "../native-contract.ts"
@@ -78,7 +78,7 @@ const ObBodyBlock = Schema.Union([
 	}),
 ])
 
-export const OnboardingView = UI.extension({
+export const OnboardingView = extension({
 	name: "bark.onboardingView",
 	props: Schema.Struct({
 		ready: Schema.Boolean,

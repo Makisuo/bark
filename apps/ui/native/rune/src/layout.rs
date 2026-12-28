@@ -1257,9 +1257,8 @@ impl Tree {
                     .thumb_hover(ink.alpha(0.5)),
             );
         }
-        #[cfg(feature = "settings-player")]
         if attr("settingsPlayer").is_some() {
-            el = self.settings.borrow().paint(self, item, el);
+            el = self.settings.borrow().paint(item, el);
         }
         // The card a drag carries is drawn over the window, on the pointer, not where it sits.
         if class(cls::DRAG_GHOST) {
@@ -1284,7 +1283,6 @@ pub(crate) fn view(tree: &Tree, cx: &mut Cx<Tree>) -> El {
     tree.scale.set(cx.env().scale);
     #[cfg(any(target_os = "linux", test))]
     tree.backdrops.borrow_mut().clear();
-    #[cfg(feature = "settings-player")]
     tree.settings.borrow_mut().sample(tree, cx);
     tree.targets.borrow_mut().clear();
     tree.floats.borrow_mut().clear();

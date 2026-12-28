@@ -1,7 +1,21 @@
 /** The same exit budgets drive overlay retention and native playback. */
-import { hostPresence, response, spring, time, type RestPose } from "./Slice.ts"
-import { easeOut } from "./Travel.ts"
+import { RAISED_TILE } from "../../design/Tokens.ts"
 import * as exit from "../../overlay-exit.ts"
+
+type Bezier = readonly [number, number, number, number]
+type Spring = { readonly k: number; readonly c: number }
+/** How a surface looks before it shows or once it has gone. A channel left out is at rest. */
+export type RestPose = { readonly opacity?: number; readonly scale?: number; readonly y?: number }
+
+export const easeOutCurve: Bezier = [0.32, 0.72, 0, 1]
+const time = (ms: number, bezier: Bezier) => ({ ms, bezier })
+const easeOut = (ms: number) => time(ms, easeOutCurve)
+const spring = (k: number, c: number): Spring => ({ k, c })
+/** Unit mass, by its undamped period. `bounce` is 1 less the damping ratio. */
+function response(ms: number, bounce = 0) {
+	const omega = (2000 * Math.PI) / ms
+	return spring(omega * omega, 2 * omega * (1 - bounce))
+}
 
 // Unit-mass response periods fitted to the original travel and opacity curves.
 // A single surface transform and its fade settle together on one clock.
@@ -25,16 +39,16 @@ type Anchor = {
 	rise?: boolean
 }
 function panel(
-	curve: ReturnType<typeof spring>,
+	curve: Spring,
 	budget: number,
 	from: RestPose = hidden(),
 	to: RestPose = hidden(),
 	anchor: Anchor = {},
 ) {
-	return { ...hostPresence({ curve, pose: from }, { curve: leaves(budget), pose: to }), anchor }
+	return { enter: { curve, pose: from }, exit: { curve: leaves(budget), pose: to }, anchor }
 }
-function littleArc(curve: ReturnType<typeof spring>, from: RestPose, to: RestPose) {
-	return { ...hostPresence({ curve, pose: from }, { curve: settles(140), pose: to }), anchor: {} as Anchor }
+function littleArc(curve: Spring, from: RestPose, to: RestPose) {
+	return { enter: { curve, pose: from }, exit: { curve: settles(140), pose: to }, anchor: {} as Anchor }
 }
 
 export const surfaces = {
@@ -107,6 +121,8 @@ export const springs = {
 	afterFlight: fade(160),
 	carryIn: response(260, 0.2),
 	carryOut: settles(180),
+	// Settles beside the row's 120 ms highlight: a 420/30 spring at 3.5 times the speed, as bouncy.
+	raise: spring(5145, 105),
 }
 
 export const tweens = {
@@ -114,6 +130,10 @@ export const tweens = {
 	lean: easeOut(240),
 	reload: easeOut(620),
 }
+/** Settings' tile on the row that is chosen or under the pointer. */
+export const raised = RAISED_TILE
+/** Settings' highlight on its way to the chosen row, and a switch's knob. Milliseconds on `easeOutCurve`. */
+export const glides = { row: 230, knob: 200 }
 export const lift = { row: 1.025, tile: 1.06 }
 export const pulse = { ms: 2000, low: 0.35 }
 export const spinnerMs = 800

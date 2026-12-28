@@ -19,7 +19,7 @@ import {
 } from "@bark/protocol"
 import { Component, Renderer, Subscription, UiSchema } from "@effect/ui"
 import { HtmlSubscription } from "@effect/ui/html"
-import { TesseraCommand, TextField, UI } from "@mapletechlabs/tessera/ui"
+import { TesseraCommand, TextField } from "@mapletechlabs/tessera"
 import { Clock, Effect, Layer, Schema, Stream } from "effect"
 import { barkScreen } from "./tessera/screen.ts"
 import { barkThemes, paletteStyles } from "./design/index.ts"
@@ -213,7 +213,6 @@ export const ArchiveNoDeps = ArchiveDef.make({
 		const rows = rowsOf(model)
 		const total = browser?.archive.tabs.length ?? 0
 		return h.sheet
-			.annotate(UI.Presentation, "custom")
 			.theme(barkThemes.palette)
 			.open(open)
 			.chrome("none")

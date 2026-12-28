@@ -6,7 +6,7 @@ import { type Strip, stripTo } from "../space-switch.ts"
 import { panelStyle, type Surface } from "./Panels.ts"
 import { isImportPart } from "./Imports.ts"
 import { Html, HtmlSubscription } from "@effect/ui/html"
-import { UI } from "@mapletechlabs/tessera/ui"
+import { GROUP_PROP, Host as TesseraHost, STYLE_PROP, THEME_PROP } from "@mapletechlabs/tessera"
 import { isStyle, isTheme, type BrandedStyle } from "@mapletechlabs/tessera/style"
 import { barkDesign, type BarkTheme } from "../design/Tokens.ts"
 import { tesseraPart, tesseraStates } from "./TesseraStyles.ts"
@@ -768,7 +768,7 @@ export const runeHost = (
 			noted(node, name)
 		},
 		setProp(node, name, value) {
-			if (name === UI.STYLE_PROP) {
+			if (name === STYLE_PROP) {
 				if (value !== undefined && value !== null && value !== false) {
 					barkDesign.assertStyle(value, "rune.style")
 				}
@@ -779,7 +779,7 @@ export const runeHost = (
 				}
 				return
 			}
-			if (name === UI.THEME_PROP) {
+			if (name === THEME_PROP) {
 				if (value !== undefined && value !== null && value !== false) {
 					barkDesign.assertTheme(value, "rune.theme")
 				}
@@ -790,7 +790,7 @@ export const runeHost = (
 				}
 				return
 			}
-			if (name === UI.GROUP_PROP) {
+			if (name === GROUP_PROP) {
 				const next = value === true ? "" : typeof value === "string" ? value : undefined
 				if (node.attrs.get("data-ts-group") !== next) {
 					if (next === undefined) node.attrs.delete("data-ts-group")
@@ -1186,7 +1186,7 @@ export const runeHost = (
 		},
 		layer: Layer.mergeAll(
 			Renderer.layer(tessera.host),
-			Layer.succeed(UI.Host, tessera.commands),
+			Layer.succeed(TesseraHost, tessera.commands),
 			Layer.succeed(Html.Host, html),
 			Layer.succeed(HtmlSubscription.GlobalEvents, globalEvents),
 		),

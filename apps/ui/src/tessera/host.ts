@@ -5,8 +5,18 @@
 import { Renderer, type View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { isTheme } from "@mapletechlabs/tessera/style"
-import { UI } from "@mapletechlabs/tessera/ui"
-import { Effect, Result } from "effect"
+import {
+	ANNOTATIONS_PROP,
+	CommandRefusedError,
+	GROUP_PROP,
+	Host as TesseraHost,
+	type HostNode,
+	KEY_PROP,
+	STYLE_PROP,
+	THEME_PROP,
+	validRange,
+} from "@mapletechlabs/tessera"
+import { Effect } from "effect"
 import { barkDesign } from "../design/Tokens.ts"
 import { create, type Kit, type Primitive } from "./primitives.ts"
 
@@ -118,8 +128,6 @@ export const wrapHost = <N extends object>(inner: Renderer.Host<N>, html: Html.H
 		...inner,
 		createElement: (tag, props) => {
 			if (!tag.startsWith("ts:")) return inner.createElement(tag, props)
-			// Rune draws its own controls. Reject a required system control before allocating any parts.
-			Result.getOrThrow(UI.resolvePresentationResult(tag, props[UI.ANNOTATIONS_PROP], false))
 			const primitive = create(kit, tag, props)
 			live.set(primitive.outer, primitive)
 			if (primitive.sync !== undefined) syncable.add(primitive)
@@ -137,24 +145,22 @@ export const wrapHost = <N extends object>(inner: Renderer.Host<N>, html: Html.H
 			if (primitive === undefined) return inner.setProp(node, name, value)
 			changed = true
 			// Universal Tessera wire props: row key, style, theme scope, and hover group.
-			if (name === UI.ANNOTATIONS_PROP) {
-				Result.getOrThrow(UI.resolvePresentationResult("ts:" + primitive.key, value, false))
-				primitive.annotations?.(value)
-			} else if (name === UI.KEY_PROP) {
+			if (name === ANNOTATIONS_PROP) primitive.annotations?.(value)
+			else if (name === KEY_PROP) {
 				primitive.rowKey = typeof value === "string" ? value : undefined
 				inner.setAttr(node, "data-ts-key", primitive.rowKey)
-			} else if (name === UI.STYLE_PROP) {
+			} else if (name === STYLE_PROP) {
 				if (value !== undefined && value !== null && value !== false) {
 					barkDesign.assertStyle(value, "bark.style")
 				}
-				inner.setProp(node, UI.STYLE_PROP, value)
-			} else if (name === UI.THEME_PROP) {
+				inner.setProp(node, STYLE_PROP, value)
+			} else if (name === THEME_PROP) {
 				if (value !== undefined && value !== null && value !== false) {
 					barkDesign.assertTheme(value, "bark.theme")
 				}
-				inner.setProp(node, UI.THEME_PROP, value)
+				inner.setProp(node, THEME_PROP, value)
 				inner.setAttr(node, "data-ts-theme", isTheme(value) ? value.name : undefined)
-			} else if (name === UI.GROUP_PROP) {
+			} else if (name === GROUP_PROP) {
 				inner.setAttr(
 					node,
 					"data-ts-group",
@@ -193,7 +199,7 @@ export const wrapHost = <N extends object>(inner: Renderer.Host<N>, html: Html.H
 			for (const run of runs) run()
 		},
 		// A host that shows any vocabulary still does; another shows Tessera's too.
-		elements: inner.elements === "any" ? "any" : [UI.name, ...inner.elements],
+		elements: inner.elements === "any" ? "any" : ["tessera", ...inner.elements],
 	}
 
 	/** Before a subtree leaves: take its primitives out of `live`, remembering them in case `keepAlive` puts it back. */
@@ -234,12 +240,12 @@ export const wrapHost = <N extends object>(inner: Renderer.Host<N>, html: Html.H
 	}
 
 	/** The part a command acts on: a control's input, else the element itself. */
-	const target = (node: UI.HostNode) => {
+	const target = (node: HostNode) => {
 		// SAFETY: `Renderer.Refs` holds this host's nodes; a `ts:*` element's is its primitive's outer node.
 		const own = node as N
 		return kit.element(created.get(own)?.focus ?? own)
 	}
-	const commands: UI.Host["Service"] = {
+	const commands: TesseraHost["Service"] = {
 		setFocus: (node, focused) =>
 			Effect.sync(() => {
 				const field = target(node)
@@ -254,22 +260,22 @@ export const wrapHost = <N extends object>(inner: Renderer.Host<N>, html: Html.H
 				return list?.scrollTo?.(to)
 					? Effect.void
 					: Effect.fail(
-							new UI.CommandRefusedError({ command: "scrollTo", reason: "target unavailable" }),
+							new CommandRefusedError({ command: "scrollTo", reason: "target unavailable" }),
 						)
 			}),
 		// Rune reports bounds on input, not after the scroll settles. Its cached
 		// rectangles cannot verify a row's position. Use scrollTo for unverified jumps.
 		revealRow: () =>
 			Effect.fail(
-				new UI.CommandRefusedError({
+				new CommandRefusedError({
 					command: "revealRow",
 					reason: "post-scroll measurements unavailable",
 				}),
 			),
 		measure: (node) => Effect.sync(() => html.measure(target(node))),
 		select: (node, range) => {
-			if (!UI.validRange(range)) {
-				return Effect.fail(new UI.CommandRefusedError({ command: "select", reason: "invalid range" }))
+			if (!validRange(range)) {
+				return Effect.fail(new CommandRefusedError({ command: "select", reason: "invalid range" }))
 			}
 			return Effect.sync(() => {
 				const field = target(node)

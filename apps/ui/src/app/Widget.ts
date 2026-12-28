@@ -1,10 +1,10 @@
 import type { BrowserState, ModView, ProfileId } from "@bark/protocol"
-import type { UI } from "@mapletechlabs/tessera/ui"
+import type { H } from "@mapletechlabs/tessera"
 import { ModCompactSlot, ModToolbarStrip } from "../tessera/chrome-page.ts"
 import { ModFrame as ModFrameExt } from "../tessera/extensions.ts"
 
 type Surface = "sidebar" | "toolbar" | "littleArc" | "newTab" | "command" | "window"
-type ExtensionHelper<Msg> = Pick<UI.H<Msg>, "extension">
+type ExtensionHelper<Msg> = Pick<H<{}, Msg>, "extension">
 
 export const ModFrame = <Msg>(
 	h: ExtensionHelper<Msg>,

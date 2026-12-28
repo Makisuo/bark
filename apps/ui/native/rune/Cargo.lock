@@ -536,7 +536,6 @@ dependencies = [
  "rustc-hash 2.1.4",
  "serde",
  "serde_json",
- "tessera-slice",
  "wasm-bindgen",
  "wgpu",
 ]
@@ -3856,15 +3855,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
 dependencies = [
  "winapi-util",
-]
-
-[[package]]
-name = "tessera-slice"
-version = "0.1.0"
-source = "git+https://github.com/MapleTechLabs/tessera?rev=f6d02b2cdfb582540698f66cc93a88da8bbc6c36#f6d02b2cdfb582540698f66cc93a88da8bbc6c36"
-dependencies = [
- "serde",
- "serde_json",
 ]
 
 [[package]]

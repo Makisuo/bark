@@ -13,8 +13,8 @@
 			"entry": ["examples/*/widget.ts", "src/*.typetest.ts", "src/rune.ts"]
 		},
 		"apps/ui": {
-			// The Rune build prepends the widget prelude and links the Settings sheets.
-			"entry": ["native/rune/widget-prelude.js", "scripts/settings-player.ts"]
+			// The Rune build prepends the widget prelude.
+			"entry": ["native/rune/widget-prelude.js"]
 		},
 		"apps/web": {
 			// Encodes the page's pictures (`scripts/shots.ts`), from Homebrew.
