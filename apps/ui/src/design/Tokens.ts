@@ -2,8 +2,8 @@ import { LITTLE_ARC_TOOLBAR_HEIGHT, PEEK_HEADER_HEIGHT } from "@bark/protocol"
 import { bindDesignSystem } from "@mapletechlabs/tessera"
 import {
 	alpha,
-	createDesignSystem,
-	defineTokens,
+	DesignSystem,
+	Tokens,
 	mix,
 	type BrandedTheme,
 	type ShadowLayer,
@@ -85,10 +85,10 @@ export const BARK_SPACE_VALUES = {
 } as const
 
 // ---------------------------------------------------------------------------
-// Tokens & Host Channels (Unified Tessera v4 `defineTokens(...).extend(...)`)
+// Tokens & Host Channels (Unified Tessera v4 `Tokens.make(...).extend(...)`)
 // ---------------------------------------------------------------------------
 
-export const barkTokens = defineTokens({
+export const barkTokens = Tokens.make({
 	palette: {
 		white: "#ffffff",
 		black: "#000000",
@@ -391,10 +391,10 @@ export const barkTokens = defineTokens({
 	}))
 
 // ---------------------------------------------------------------------------
-// Strict Token-Closed Bark Design System (`createDesignSystem` + `bindDesignSystem`)
+// Strict Token-Closed Bark Design System (`DesignSystem.make` + `bindDesignSystem`)
 // ---------------------------------------------------------------------------
 
-const barkDesignSystem = createDesignSystem(barkTokens, {
+const barkDesignSystem = DesignSystem.make(barkTokens, {
 	name: "bark",
 	scales: {
 		size: {
@@ -513,10 +513,10 @@ export const barkDesign = Object.freeze({
 })
 
 export type BarkTokenSchema = typeof barkTokens extends { readonly color: Record<infer _C, unknown> }
-	? Parameters<typeof barkDesign.createTheme>[0] extends never
+	? Parameters<typeof barkDesign.makeTheme>[0] extends never
 		? never
 		: typeof barkDesign extends {
-					readonly createTheme: (...args: any[]) => BrandedTheme<"bark", infer S>
+					readonly makeTheme: (...args: any[]) => BrandedTheme<"bark", infer S>
 			  }
 			? S
 			: never
@@ -532,7 +532,7 @@ const t = barkTokens
 
 export const barkThemes = {
 	/** TopBar adaptive contrast over a webpage's colour (`bar-*` + `bar-scheme`). */
-	topBar: barkDesign.createTheme({
+	topBar: barkDesign.makeTheme({
 		name: "topBar",
 		colorScheme: t.hostScheme["bar-scheme"],
 		color: {
@@ -548,20 +548,20 @@ export const barkThemes = {
 			line: t.hostColor["bar-line"],
 		},
 	}),
-	palette: barkDesign.createTheme({ name: "palette" }),
-	formSheet: barkDesign.createTheme({ name: "formSheet" }),
-	settings: barkDesign.createTheme({ name: "settings" }),
-	switcher: barkDesign.createTheme({ name: "switcher" }),
-	findBar: barkDesign.createTheme({ name: "findBar" }),
-	promptPopover: barkDesign.createTheme({ name: "promptPopover" }),
-	profileEditor: barkDesign.createTheme({ name: "profileEditor" }),
-	downloads: barkDesign.createTheme({ name: "downloads" }),
-	peek: barkDesign.createTheme({ name: "peek" }),
-	littleArc: barkDesign.createTheme({ name: "littleArc" }),
-	popovers: barkDesign.createTheme({ name: "popovers" }),
-	macPopovers: barkDesign.createTheme({ name: "macPopovers" }),
-	macSettings: barkDesign.createTheme({ name: "macSettings" }),
-	cards: barkDesign.createTheme({ name: "cards" }),
+	palette: barkDesign.makeTheme({ name: "palette" }),
+	formSheet: barkDesign.makeTheme({ name: "formSheet" }),
+	settings: barkDesign.makeTheme({ name: "settings" }),
+	switcher: barkDesign.makeTheme({ name: "switcher" }),
+	findBar: barkDesign.makeTheme({ name: "findBar" }),
+	promptPopover: barkDesign.makeTheme({ name: "promptPopover" }),
+	profileEditor: barkDesign.makeTheme({ name: "profileEditor" }),
+	downloads: barkDesign.makeTheme({ name: "downloads" }),
+	peek: barkDesign.makeTheme({ name: "peek" }),
+	littleArc: barkDesign.makeTheme({ name: "littleArc" }),
+	popovers: barkDesign.makeTheme({ name: "popovers" }),
+	macPopovers: barkDesign.makeTheme({ name: "macPopovers" }),
+	macSettings: barkDesign.makeTheme({ name: "macSettings" }),
+	cards: barkDesign.makeTheme({ name: "cards" }),
 } as const
 
 export type BarkThemeName = keyof typeof barkThemes

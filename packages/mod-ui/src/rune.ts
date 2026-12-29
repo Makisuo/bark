@@ -2,7 +2,7 @@
 import { MOD_STATE_LIMIT } from "@bark/protocol/mod-state"
 import { Command, Component, Mount, Renderer, Subscription, UiSchema, View } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
-import { CommandRefusedError, Host as Commands, type Requires } from "@mapletechlabs/tessera"
+import { CommandRefusedError, ElementCommands, type Requires } from "@mapletechlabs/tessera"
 import { Context, Effect, Layer, Option, Result, Schema, Stream, SubscriptionRef } from "effect"
 import { UI } from "./controls.ts"
 import { kit } from "./kit.ts"
@@ -102,7 +102,7 @@ const refuse = (command: string) => () =>
 	Effect.fail(new CommandRefusedError({ command, reason: "a widget has no commands" }))
 const layer = Layer.mergeAll(
 	Renderer.layer(host),
-	Layer.succeed(Commands, {
+	Layer.succeed(ElementCommands, {
 		setFocus: refuse("setFocus"),
 		select: refuse("select"),
 		scrollTo: refuse("scrollTo"),

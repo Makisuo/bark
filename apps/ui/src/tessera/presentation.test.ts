@@ -2,7 +2,7 @@ import { View } from "@effect/ui"
 import { TestHost } from "@effect/ui/testing"
 import {
 	ANNOTATIONS_PROP,
-	Host as TesseraHost,
+	ElementCommands,
 	KEY_PROP,
 	STYLE_PROP,
 	THEME_PROP,
@@ -10,7 +10,7 @@ import {
 	type TesseraTags,
 } from "@mapletechlabs/tessera"
 import { kitTokens } from "@mapletechlabs/tessera/kit/style"
-import { createTheme, style, StyleContractError } from "@mapletechlabs/tessera/style"
+import { style, StyleContractError, Theme } from "@mapletechlabs/tessera/style"
 import { Effect } from "effect"
 import { expect, it } from "vitest"
 import { barkDesign } from "../design/Tokens.ts"
@@ -112,7 +112,7 @@ it("distinguishes a requested scroll from verified row placement", () =>
 	runPlay(
 		Effect.gen(function* () {
 			const { host } = yield* TestHost.TestHost
-			const commands = yield* TesseraHost
+			const commands = yield* ElementCommands
 			const listView = build("list")
 			const list = host.createElement(listView.tag, listView.props)
 			const itemView = build("item")
@@ -140,7 +140,7 @@ it("rejects unbranded styles and foreign themes at runtime in the shared Tessera
 			const listView = build("list")
 			const list = host.createElement(listView.tag, listView.props)
 			const rogueStyle = style({ background: "#ff00ff" })
-			const foreignTheme = createTheme(kitTokens, { name: "foreign" })
+			const foreignTheme = Theme.make(kitTokens, { name: "foreign" })
 			expect(() => host.setProp(list, STYLE_PROP, rogueStyle)).toThrow(StyleContractError)
 			expect(() => host.setProp(list, THEME_PROP, foreignTheme)).toThrow(StyleContractError)
 		}),

@@ -3,7 +3,7 @@
 import { floatingKeep, type BrowserState } from "@bark/protocol"
 import { Renderer } from "@effect/ui"
 import { BrowserHost, Html } from "@effect/ui/html"
-import { Host as TesseraHost } from "@mapletechlabs/tessera"
+import { ElementCommands } from "@mapletechlabs/tessera"
 import { wrapHost } from "../tessera/host.ts"
 import { NativeClass } from "../native-contract.ts"
 import { Toast } from "../Toast.ts"
@@ -86,7 +86,7 @@ export const mountBrowser = (write: (patch: Patch) => void, surface: Surface, to
 			const { host, commands } = wrapHost(inner, BrowserHost.htmlHost)
 			yield* Renderer.mount(Toast, {}, toastLayer).pipe(
 				Effect.provide(Renderer.layer(host)),
-				Effect.provideService(TesseraHost, commands),
+				Effect.provideService(ElementCommands, commands),
 				Effect.provideService(Html.Host, BrowserHost.htmlHost),
 			)
 		}

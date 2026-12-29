@@ -5,8 +5,8 @@
  */
 import {
 	alpha,
-	createDesignSystem,
-	createEngine,
+	DesignSystem,
+	StyleEngine,
 	mix,
 	type ResolveContext,
 	type ShadowLayer,
@@ -76,7 +76,7 @@ const tokens = barkTokens
 		},
 	}))
 
-export const barkWidgetDesign = createDesignSystem(tokens, {
+export const barkWidgetDesign = DesignSystem.make(tokens, {
 	name: "bark-widget",
 	scales: {
 		size: {
@@ -100,7 +100,7 @@ export const barkWidgetDesign = createDesignSystem(tokens, {
 	},
 })
 
-export const widgetBarTheme = barkWidgetDesign.createTheme({
+export const widgetBarTheme = barkWidgetDesign.makeTheme({
 	name: "widgetBar",
 	colorScheme: tokens.hostScheme["bar-scheme"],
 	color: {
@@ -114,7 +114,7 @@ export const widgetBarTheme = barkWidgetDesign.createTheme({
 	},
 })
 
-const engine = createEngine(tokens, { colorMode: "symbolic" })
+const engine = StyleEngine.make(tokens, { colorMode: "symbolic" })
 const rune = bindBarkRune(engine, { glass: true }, derivedRunePalette)
 
 const t = barkWidgetDesign.tokens

@@ -3,7 +3,7 @@ import { backdropOf, DEFAULT_THEME } from "@bark/protocol"
 import { UiSchema } from "@effect/ui"
 import {
 	alpha,
-	createTheme,
+	Theme,
 	isStyle,
 	isVariantStyle,
 	style,
@@ -345,7 +345,7 @@ describe("BarkDesign declarative Tessera v4 style system", () => {
 
 	it("rejects raw literals, escape hatches, foreign tokens, and unbranded styles at compile time and runtime", () => {
 		const t = barkDesign.tokens
-		const foreignTheme = createTheme(kitTokens, { name: "foreign" })
+		const foreignTheme = Theme.make(kitTokens, { name: "foreign" })
 
 		// Raw hex colors, inline color ops, and inline light/dark objects
 		expect(() =>

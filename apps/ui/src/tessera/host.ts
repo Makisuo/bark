@@ -9,7 +9,7 @@ import {
 	ANNOTATIONS_PROP,
 	CommandRefusedError,
 	GROUP_PROP,
-	Host as TesseraHost,
+	ElementCommands,
 	type HostNode,
 	KEY_PROP,
 	STYLE_PROP,
@@ -245,7 +245,7 @@ export const wrapHost = <N extends object>(inner: Renderer.Host<N>, html: Html.H
 		const own = node as N
 		return kit.element(created.get(own)?.focus ?? own)
 	}
-	const commands: TesseraHost["Service"] = {
+	const commands: ElementCommands["Service"] = {
 		setFocus: (node, focused) =>
 			Effect.sync(() => {
 				const field = target(node)
