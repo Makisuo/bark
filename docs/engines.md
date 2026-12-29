@@ -737,7 +737,7 @@ cannot confirm a row's position after scrolling. A request for verified placemen
 returns `CommandRefusedError`.
 
 Bark and the mod widgets define their tokens, scoped themes, and styles in [sheets](../apps/ui/src/rune/sheets)
-using `@mapletechlabs/tessera/style` (`defineTokens`, `createTheme`, `createStyles`, `variants`, `createEngine`).
+using `@mapletechlabs/tessera/style` (`Tokens.make`, `Theme.make`, `createStyles`, `variants`, `StyleEngine.make`).
 Elements attach `.style(...)`, `.theme(...)`, and `.group(...)` directly, and `BarkDesign.ts` binds the symbolic
 engine to Rune wire attributes. Keep colours symbolic so changing a palette or a
 page's top bar colour updates the root table without walking the tree. The Settings and palette

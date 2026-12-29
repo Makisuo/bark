@@ -7,7 +7,6 @@
  * - Re-exports `barkDesign`, all Bark tokens, scoped themes (`barkThemes`), and co-located strict style sheets.
  */
 import {
-	createEngine,
 	isTokenRef,
 	parseColor,
 	type AnyTheme,
@@ -18,7 +17,7 @@ import {
 	type ResolvedStyle,
 	type Rgba,
 	type Style,
-	type StyleEngine,
+	StyleEngine,
 	type SymbolicColor,
 	type TokenSchema,
 } from "@mapletechlabs/tessera/style"
@@ -89,13 +88,13 @@ export {
 }
 
 /** Symbolic Tessera style engine for Bark's Rune renderer. */
-export const barkEngine = createEngine(barkTokens, { colorMode: "symbolic" })
+export const barkEngine = StyleEngine.make(barkTokens, { colorMode: "symbolic" })
 
 // Bark understands the material operation on every platform. The native host
 // picks its fallback at paint time, including on live accessibility changes.
 const DEFAULT_CAPABILITIES: RuneCapabilities = { glass: true }
 
-/** Upstream Tessera Rune binding (`bindRune(createEngine(barkTokens, { colorMode: "symbolic" }))`). */
+/** Upstream Tessera Rune binding (`bindRune(StyleEngine.make(barkTokens, { colorMode: "symbolic" }))`). */
 export const barkRuneBinding: RuneBinding = bindRune(barkEngine, DEFAULT_CAPABILITIES)
 
 /** Shared derived palette table for complex/Oklab symbolic colours across Bark and widgets. */

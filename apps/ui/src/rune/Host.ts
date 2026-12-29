@@ -6,7 +6,7 @@ import { type Strip, stripTo } from "../space-switch.ts"
 import { panelStyle, type Surface } from "./Panels.ts"
 import { isImportPart } from "./Imports.ts"
 import { Html, HtmlSubscription } from "@effect/ui/html"
-import { GROUP_PROP, Host as TesseraHost, STYLE_PROP, THEME_PROP } from "@mapletechlabs/tessera"
+import { ElementCommands, GROUP_PROP, STYLE_PROP, THEME_PROP } from "@mapletechlabs/tessera"
 import { isStyle, isTheme, type BrandedStyle } from "@mapletechlabs/tessera/style"
 import { barkDesign, type BarkTheme } from "../design/Tokens.ts"
 import { tesseraPart, tesseraStates } from "./TesseraStyles.ts"
@@ -1186,7 +1186,7 @@ export const runeHost = (
 		},
 		layer: Layer.mergeAll(
 			Renderer.layer(tessera.host),
-			Layer.succeed(TesseraHost, tessera.commands),
+			Layer.succeed(ElementCommands, tessera.commands),
 			Layer.succeed(Html.Host, html),
 			Layer.succeed(HtmlSubscription.GlobalEvents, globalEvents),
 		),
