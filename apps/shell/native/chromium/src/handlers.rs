@@ -367,12 +367,70 @@ wrap_display_handler! {
             }
         }
 
+        // What an extension logs, for `bark extension-logs`: in its own page, or in a content script it put in
+        // another. A page's own console is its developer tools' alone.
+        fn on_console_message(
+            &self,
+            browser: Option<&mut Browser>,
+            level: LogSeverity,
+            message: Option<&CefString>,
+            source: Option<&CefString>,
+            line: ::std::os::raw::c_int,
+        ) -> ::std::os::raw::c_int {
+            let source = source.map(text).unwrap_or_default();
+            let Some(extension) = extension_of(&source) else { return 0 };
+            let at = browser
+                .as_ref()
+                .and_then(|browser| browser.main_frame())
+                .map(|frame| CefString::from(&frame.url()).to_string())
+                .unwrap_or_default();
+            let profile = page_of(browser)
+                .and_then(|id| with(|state| state.pages.get(&id).map(|page| page.profile.clone())).flatten());
+            let Some(profile) = profile else { return 0 };
+            let own = extension_of(&at) == Some(extension);
+            // One more than the shell keeps (`MESSAGE_CHARS`), so it sees that the rest was cut.
+            let message: String = message.map(text).unwrap_or_default().chars().take(4_001).collect();
+            emit(
+                "ExtensionLog",
+                0,
+                json!({
+                    "profile": profile,
+                    "extension": extension,
+                    "level": log_level(level),
+                    "context": if own { "page" } else { "content-script" },
+                    "source": source,
+                    "line": line,
+                    "message": message,
+                }),
+            );
+            0
+        }
+
         // An element shown full screen (a video's button, `requestFullscreen`): the shell fills the window
         // with the page, and puts it back once the page leaves full screen (`FullScreen` in `view.ts`).
         fn on_fullscreen_mode_change(&self, browser: Option<&mut Browser>, fullscreen: ::std::os::raw::c_int) {
             let Some(id) = shown_page(browser) else { return };
             emit("FullScreen", id, json!({ "value": fullscreen == 1 }));
         }
+    }
+}
+
+/// The extension whose script or page `url` is.
+pub(crate) fn extension_of(url: &str) -> Option<&str> {
+    let (id, _) = url.strip_prefix("chrome-extension://")?.split_once('/')?;
+    (id.len() == 32 && id.bytes().all(|byte| (b'a'..=b'p').contains(&byte))).then_some(id)
+}
+
+/// A console message's level, as `bark extension-logs` names it.
+fn log_level(level: LogSeverity) -> &'static str {
+    if level == LogSeverity::VERBOSE {
+        "debug"
+    } else if level == LogSeverity::WARNING {
+        "warning"
+    } else if level == LogSeverity::ERROR || level == LogSeverity::FATAL {
+        "error"
+    } else {
+        "info"
     }
 }
 

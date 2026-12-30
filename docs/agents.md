@@ -173,9 +173,9 @@ app `--app` or `BARK_APP` names, else the app that `bark` came with, else this w
   (`bark --tab p6 snapshot -i`). `bark popups` lists the open ones, including those the user opened, and
   `bark close-popup p6` closes one. A popup an agent works in stays open when it loses focus, until the
   agent closes it, leaves it alone for ten minutes or the user presses Stop.
-- **Extension logs** (not on the Rune app yet, where the list is always empty): `bark extension-logs <extension id>` prints what the extension logged since Bark
-  started, in its service worker, its own pages and the content scripts it put in pages, the newest 2000
-  kept; `--level warning` leaves out the chatter and `-f` follows along. The MCP tool `extension_logs`
+- **Extension logs**: `bark extension-logs <extension id>` prints what the extension logged since Bark
+  started, in its own pages and the content scripts it put in Chromium pages, the newest 2000 kept, but not
+  in its service worker ([why](extensions.md#logs)); `--level warning` leaves out the chatter and `-f` follows along. The MCP tool `extension_logs`
   takes `since`, the last `seq` it was given, to read what came after. A password manager's logs ask first.
 - **JavaScript dialogs** (`alert`, `confirm`, `prompt`) a click opens are reported in its status and
   answered with `bark dialog accept|dismiss`.

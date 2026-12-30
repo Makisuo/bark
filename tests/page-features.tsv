@@ -5,6 +5,7 @@ chromium	BrowserProcessHandler.on_context_initialized	n/a: CEF starting, before 
 chromium	BrowserProcessHandler.on_schedule_message_pump_work	n/a: CEF's message loop on AppKit's run loop, which every trial check runs through	-	Chromium's work scheduled on the main thread
 chromium	DialogHandler.on_file_dialog	gap: answers only the extensions keeper's folder pick; a tab's <input type=file> opens CEF's own panel, which needs a person (checkFileUpload covers the upload past it)	-	a file or folder chooser
 chromium	DisplayHandler.on_address_change	trial checkPages	hidden	the address Bark shows for a page, as it goes Back, Forward and pushState
+chromium	DisplayHandler.on_console_message	unit apps/shell/src/engine/chromium/extension-logs.test.ts::are kept for the profile it runs in, and read from where a reader stopped	unit	an extension's page or content script writing to its console, for `bark extension-logs`
 chromium	DisplayHandler.on_favicon_urlchange	gap: no check reads a Chromium page's icon	-	the icon a page names
 chromium	DisplayHandler.on_fullscreen_mode_change	trial checkPages; unit apps/shell/src/engine/portable/native.test.ts::hears full screen on a page's line as its element's, and on the host's as a window's	visible	requestFullscreen() and leaving it; Chromium grants it only to a window in front
 chromium	DisplayHandler.on_title_change	smoke "Little Arc updated the shared mod state"	hidden	the title Bark shows for a page

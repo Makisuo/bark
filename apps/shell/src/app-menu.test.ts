@@ -41,6 +41,7 @@ describe("The drawn app menu", () => {
 					minimize: () => void ran.push("minimize"),
 					zoom: () => void ran.push("zoom"),
 					quit: () => void ran.push("quit"),
+					extension: (id) => void ran.push(`extension ${id}`),
 				}
 				const all = drawnAppMenu(browser.state(), null, runs)
 				expect(all.map((item) => (item._tag === "Submenu" ? item.label : item._tag))).toEqual([

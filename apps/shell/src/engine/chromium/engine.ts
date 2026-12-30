@@ -17,6 +17,7 @@ import { installWidevine, WIDEVINE_KEY_SYSTEMS } from "./widevine-page.ts"
 import type { NativeEngine } from "../portable/native.ts"
 import type { EngineHooks } from "../portable/platform.ts"
 import { chromiumDevTools } from "./devtools.ts"
+import { type ExtensionLogs, makeExtensionLogs } from "./extension-logs.ts"
 import { chromiumExtensions } from "./extensions.ts"
 
 /** Where Chromium keeps its profiles' data, in the browser's folder. */
@@ -40,6 +41,21 @@ const ActionChanged = Schema.TaggedStruct("ActionChanged", {
 	page: Schema.Int,
 })
 const decodeActionChanged = Schema.decodeUnknownOption(Schema.fromJsonString(ActionChanged))
+
+/**
+ * A line an extension logged in a page of `profile`'s (`on_console_message` in `handlers.rs`). Its script's
+ * address is what the page said it is, so a page can log in an extension's name.
+ */
+const ExtensionLogged = Schema.TaggedStruct("ExtensionLog", {
+	profile: Schema.String,
+	extension: Schema.String,
+	level: Schema.Literals(["debug", "info", "warning", "error"]),
+	context: Schema.Literals(["page", "content-script"]),
+	source: Schema.String,
+	line: Schema.Int,
+	message: Schema.String,
+})
+const decodeExtensionLogged = Schema.decodeUnknownOption(Schema.fromJsonString(ExtensionLogged))
 
 /** The user data folders of the browsers whose native messaging hosts Bark's Chromium takes. */
 export const nativeHostSources = (
@@ -72,12 +88,14 @@ export const nativeHostSources = (
  * updates it after, so until Chromium has said it is on its way); what each profile does with a tab an
  * extension opened (`ExtensionTab` in `extensions.rs`); and what each profile does when an extension's button
  * changes over one of its pages, or (`page` 0) every page (`ActionChanged` in `lib.rs`, in Bark's build of
- * CEF). A page is one profile's, so each profile hears every change and keeps those of its own pages.
+ * CEF). A page is one profile's, so each profile hears every change and keeps those of its own pages. And
+ * what each profile's extensions logged (`extension-logs.ts`).
  */
 interface ChromiumState {
 	widevine: EngineCapabilities["widevine"]
 	readonly openers: Map<string, (url: string) => void>
 	readonly actionWatchers: Map<string, (extension: string, page: number) => void>
+	readonly logs: Map<string, ExtensionLogs>
 }
 
 /**
@@ -134,9 +152,13 @@ const chromiumHooks = (state: ChromiumState): EngineHooks => ({
 			},
 			runFork,
 		})
+		const logs = makeExtensionLogs()
+		state.logs.set(options.profile, logs)
 		return {
 			...runtime,
+			logs: logs.since,
 			retire: () => {
+				state.logs.delete(options.profile)
 				state.openers.delete(options.profile)
 				state.actionWatchers.delete(options.profile)
 				runtime.retire()
@@ -212,7 +234,12 @@ export const chromium: NativeEngine<"Chromium"> = {
 	// Every page runs the media player's and the sound's script (`bark-chromium` installs it as it makes
 	// the page), after a popup's own (`script` of its `create`). Each launch knows what it heard of its own.
 	connect: () => {
-		const state: ChromiumState = { widevine: "Pending", openers: new Map(), actionWatchers: new Map() }
+		const state: ChromiumState = {
+			widevine: "Pending",
+			openers: new Map(),
+			actionWatchers: new Map(),
+			logs: new Map(),
+		}
 		return {
 			hooks: chromiumHooks(state),
 			create: (command) => ({
@@ -220,7 +247,8 @@ export const chromium: NativeEngine<"Chromium"> = {
 				isolatedScript: linkScript,
 				...(command.popup === true && { popup: true }),
 			}),
-			// Where Widevine is, or a tab an extension opened, which opens as a tab of Bark's in its profile.
+			// Where Widevine is, what an extension logged, or a tab one opened, which opens as a tab of Bark's
+			// in its profile.
 			extra: (line) => {
 				const said = decodeWidevine(line)
 				if (Option.isSome(said)) {
@@ -231,6 +259,12 @@ export const chromium: NativeEngine<"Chromium"> = {
 				if (Option.isSome(changed)) {
 					for (const watch of state.actionWatchers.values())
 						watch(changed.value.extension, changed.value.page)
+					return true
+				}
+				const logged = decodeExtensionLogged(line)
+				if (Option.isSome(logged)) {
+					const { profile, extension, level, context, source, line: at, message } = logged.value
+					state.logs.get(profile)?.add(extension, { level, context, source, line: at, message })
 					return true
 				}
 				return Option.match(decodeExtensionTab(line), {

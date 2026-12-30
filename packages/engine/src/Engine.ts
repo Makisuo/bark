@@ -821,6 +821,8 @@ export interface ExtensionRuntime extends Pick<
 	readonly buttonFace?: Extensions["buttonFace"]
 	/** On an engine whose extensions' own pages open in a tab. */
 	readonly optionsPage?: Extensions["optionsPage"]
+	/** On an engine that hears what its extensions log. */
+	readonly logs?: Extensions["logs"]
 	/** The runtime accepts read-only packages borrowed from another profile. */
 	readonly borrowed?: boolean
 	readonly accepts?: (id: string) => boolean

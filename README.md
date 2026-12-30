@@ -32,8 +32,8 @@ and WebKit's for sites that play their video through FairPlay.
 - **[Ad and tracker blocking](docs/content-blocking.md)** on both engines, with a count and a pause in
   each site's controls. EasyList and EasyPrivacy are on by default. The uBlock lists are opt-in.
 - **[Chrome extensions](docs/extensions.md)** on Chromium pages: installed from the Chrome Web Store or
-  from Arc, with toolbar popups and native messaging. WebKit pages run none, and what Chrome draws itself
-  (badges, context menus, side panels) is not there.
+  from Arc, with toolbar popups, badges, context menus, native messaging and updates from the store. WebKit
+  pages run none, and side panels are not there yet.
 - **[Agents](docs/agents.md)**: a control API, the `bark` CLI and an MCP server, so agents browse in tabs
   of their own while you watch, in the Rune app's WebKit pages too.
 

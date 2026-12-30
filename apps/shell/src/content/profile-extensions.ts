@@ -132,6 +132,8 @@ export const profileExtensions = (
 		menuItems: (page, request) => owner(page)?.menuItems(page, request) ?? [],
 		badge: (id) => current()?.badge(id),
 		buttonFace: (id) => current()?.buttonFace?.(id),
+		// One engine's: each counts its own (`ExtensionLog.seq`).
+		logs: sources.find((source) => source.logs !== undefined)?.logs ?? noExtensions.logs,
 		activate: (ui, action) => {
 			const target = current()
 			const page = activePage()
