@@ -18,6 +18,7 @@ import { manifestIn } from "../../content/extension-packages.ts"
 import { events, type ExtensionsRequest, type RequestFailed } from "../portable/transport.ts"
 import { extensionPopup, POPUP_MAX, POPUP_MIN } from "../extension-popup.ts"
 import { type PopupTabs, popupScript } from "./popup-script.ts"
+import { SIDE_PANEL_SCRIPT, SIDE_PANEL_TOLD } from "./side-panel-script.ts"
 import { ask, newToken, TAB_IDS_ID, TAB_IDS_VERSION, tabIdsFiles } from "./tab-ids.ts"
 
 /** What a profile's extensions need of the Chromium engine they run in. */
@@ -262,6 +263,20 @@ export const chromiumExtensions = (host: ChromiumExtensionsHost): ExtensionRunti
 			if (!view.page.isDestroyed()) popups.emit(popup)
 		})
 
+	/** A side panel's page, on its way to `url`, that knows it is no tab (`side-panel-script.ts`). */
+	const sidePanelView = (url: string) => {
+		const view = host.createView(SIDE_PANEL_SCRIPT)
+		host.runFork(
+			Effect.gen(function* () {
+				yield* view.page.loadAndWait(url)
+				// As a popup's, its script may miss the first document: the panel then loads again, with it in.
+				const told = yield* view.page.run(SIDE_PANEL_TOLD).pipe(Effect.orElseSucceed(() => true))
+				if (told === false) yield* view.page.loadAndWait(url)
+			}).pipe(Effect.ignore({ log: "Warn", message: "An extension's side panel did not load" })),
+		)
+		return view
+	}
+
 	/** Asks Chrome to run the click over the selected tab, as its toolbar does; nothing when it cannot. */
 	const runInChrome = (extension: string) =>
 		selected === undefined
@@ -427,6 +442,6 @@ export const chromiumExtensions = (host: ChromiumExtensionsHost): ExtensionRunti
 		menuItems: () => [],
 		popups: popups.stream,
 		sidePanels: sidePanels.stream,
-		sidePanelView: Option.some(() => host.createView()),
+		sidePanelView: Option.some(sidePanelView),
 	}
 }

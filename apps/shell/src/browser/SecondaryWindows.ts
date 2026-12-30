@@ -238,11 +238,17 @@ export class SecondaryWindows extends Context.Service<SecondaryWindows>()("bark/
 			has: (owner) => profiles.includes(owner),
 			profile: current,
 			covered: () => overlays.current() !== null || chrome.fullScreenTab() !== null,
-			createView: (owner) =>
+			createView: (owner, url) =>
 				Option.match(owner.session.extensions.sidePanelView, {
-					onNone: () =>
-						tabEngines.createView(owner.session, routes?.extensionEngine ?? engine.name),
-					onSome: (create) => create(),
+					onNone: () => {
+						const view = tabEngines.createView(
+							owner.session,
+							routes?.extensionEngine ?? engine.name,
+						)
+						view.page.load(url)
+						return view
+					},
+					onSome: (create) => create(url),
 				}),
 			isWebLink,
 			opensFromPage,
