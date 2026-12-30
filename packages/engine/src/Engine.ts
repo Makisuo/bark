@@ -801,6 +801,8 @@ export interface ExtensionRuntime extends Pick<
 	| "badge"
 	| "changes"
 	| "popups"
+	| "sidePanels"
+	| "sidePanelView"
 	| "tabAdded"
 	| "tabSelected"
 	| "tabRemoved"
@@ -859,6 +861,11 @@ export interface Extensions {
 	readonly popups: Stream.Stream<ExtensionPopup>
 	/** What the extensions ask of their side panels, by their toolbar buttons and `chrome.sidePanel`. */
 	readonly sidePanels: Stream.Stream<SidePanelRequest>
+	/**
+	 * A page to show a side panel in, in no window, on an engine that has side panels. It is no tab, so the
+	 * panel reads the tab beside it as the active one, as Chrome's does.
+	 */
+	readonly sidePanelView: Option.Option<() => View>
 	/** What the extension logged since the session started, the newest kept, after entry `since`. */
 	readonly logs: (id: string, since: number) => ReadonlyArray<ExtensionLog>
 }

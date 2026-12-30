@@ -41,6 +41,7 @@ import {
 	checkEarlyPopup,
 	checkElectronSignIns,
 	checkExtensionPopup,
+	checkExtensionSidePanel,
 	checkPageKeptKeys,
 	checkPageKeys,
 	checkLinkMenu,
@@ -737,6 +738,7 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 					"checkExtensionPopup",
 					checkExtensionPopup(() => extensionButton, click, typeKey),
 				)
+				yield* part("checkExtensionSidePanel", checkExtensionSidePanel(page.url()))
 				yield* part("checkRendererGone", checkRendererGone(page.url()))
 				yield* part("checkEarlyPopup", checkEarlyPopup(page.url()))
 			}
@@ -976,6 +978,7 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 			"checkExtensionPopup",
 			checkExtensionPopup(() => extensionButton, click, typeKey),
 		)
+		yield* part("checkExtensionSidePanel", checkExtensionSidePanel(page.url()))
 		browser.runUserAction("EditTheme", "Ui")
 		yield* check("te-popover")
 		const previous = grain

@@ -157,7 +157,9 @@ stock CEF everything above runs as before.
   the extensions see in `sender.tab.id`. A tab moved to another window moves to that window's `Browser`.
 - **Clicks.** A button's click is Chrome's (`ExtensionActionRunner::RunAction`): the extension is given
   the tab (`activeTab`), and told of the click (`action.onClicked`) or its popup, as `action.setPopup`
-  last set it, opens in Bark's popup view. A button that asks for its side panel says Bark has none.
+  last set it, opens in Bark's popup view. A button that asks for its side panel
+  (`sidePanel.setPanelBehavior({ openPanelOnActionClick: true })`) docks the page its manifest names
+  (`side_panel.default_path`) at the right of the tabs, and closes it on the next click.
 - **Badges.** What a button shows over the selected tab (`action.setBadgeText` and its colour) is read
   from Chrome as the tab changes and as the extension changes it, and drawn on its button.
 - **Listing, loading, removing, turning on or off.** Asked of the profile itself
@@ -166,7 +168,8 @@ stock CEF everything above runs as before.
 - **Tabs an extension opens.** Chrome makes them in the Bark window's `Browser`; the shell is sent each
   address (`StrayClient`) and opens it as a tab of Bark's, in front. The extension was told Chrome's tab,
   which closes: an extension that keeps the id it made (`tabs.create`'s answer) loses track of it.
-- **Popups** are no tabs: an extension's popup page stays Alloy style, outside `tabs.query`.
+- **Popups and side panels** are no tabs: an extension's popup or panel page stays Alloy style, outside
+  `tabs.query`, where the tab beside it is the active one of the current window.
 - **A page made before it is in a window** is a tab of the profile's Bark window last made key, or, with
   none yet, of a `Browser` of no window, whose tabs the first window's `Browser` takes.
 
@@ -187,7 +190,8 @@ Delete, and the ⌃ letters macOS edits text with (⌃A, ⌃E, ⌃K…) are left
 menu, a panel or the find bar first, leave a site's permission prompt open, and do nothing over what holds
 something of the person's: the first launch, an import, Settings.
 
-Still missing with the patch: the side panel, an extension's other keyboard `commands`, changing its keys, and the
+Still missing with the patch: the rest of `chrome.sidePanel` (`open`, and a page or an on/off set with
+`setOptions`), an extension's other keyboard `commands`, changing its keys, and the
 button's own menu.
 
 ## Checked

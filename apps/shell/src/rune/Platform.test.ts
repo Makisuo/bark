@@ -71,6 +71,8 @@ it("runs a scoped renderer beside a native adapter and loads the profile catalog
 							},
 							popupDocument: Option.none(),
 							popups: Stream.empty,
+							sidePanels: Stream.empty,
+							sidePanelView: Option.none(),
 							changes: Stream.empty,
 							badge: () => undefined,
 							tabAdded: () => {},

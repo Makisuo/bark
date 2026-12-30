@@ -25,6 +25,7 @@ const noExtensions: Extensions = {
 	changes: Stream.empty,
 	popups: Stream.empty,
 	sidePanels: Stream.empty,
+	sidePanelView: Option.none(),
 	tabAdded: () => {},
 	tabSelected: () => {},
 	tabRemoved: () => {},
@@ -114,6 +115,11 @@ export const profileExtensions = (
 			concurrency: "unbounded",
 		}),
 		popups: Stream.mergeAll(sources.map(popupsOf), { concurrency: "unbounded" }),
+		sidePanels: Stream.mergeAll(
+			sources.map((source) => source.sidePanels),
+			{ concurrency: "unbounded" },
+		),
+		sidePanelView: Option.firstSomeOf(sources.map((source) => source.sidePanelView)),
 		tabAdded: (page, window) => owner(page)?.tabAdded(page, window),
 		tabRemoved: (page) => {
 			const index = selection.indexOf(page)

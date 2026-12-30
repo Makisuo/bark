@@ -1,12 +1,12 @@
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
-import type { ExtensionPackage, Page } from "@bark/engine"
-import { Effect } from "effect"
+import { type ExtensionPackage, type Page, SidePanelRequest } from "@bark/engine"
+import { Effect, Fiber, Stream } from "effect"
 import { afterEach, describe, expect, it } from "vitest"
 import type { ExtensionsRequest } from "../portable/transport.ts"
 import { extensionPackages } from "../../content/extension-packages.ts"
-import { chromiumExtensions, declaresActiveTab, hexColor, popupOf } from "./extensions.ts"
+import { chromiumExtensions, declaresActiveTab, hexColor, popupOf, sidePanelOf } from "./extensions.ts"
 import { extensionIdOf } from "../../content/crx.ts"
 import { TAB_IDS_ID, TAB_IDS_VERSION } from "./tab-ids.ts"
 
@@ -24,7 +24,11 @@ afterEach(() => {
 const unpacked = (
 	root: string,
 	id: string,
-	manifest: { readonly name: string; readonly version: string },
+	manifest: {
+		readonly name: string
+		readonly version: string
+		readonly side_panel?: { readonly default_path: string }
+	},
 ) => {
 	const path = join(root, id, "1_0")
 	mkdirSync(path, { recursive: true })
@@ -253,10 +257,40 @@ describe("chromiumExtensions with Bark's build of Chromium", () => {
 		expect(chrome.asked).toContainEqual({ action: "run", extension: ublock, page: 7 })
 	})
 
-	it("fails a click whose extension asks for a side panel, which Bark has not got", async () => {
+	it("toggles the side panel a click asks for, at the page the manifest names", async () => {
 		const root = folder()
 		const chrome = fakeChrome(() => ({ sidePanel: true }))
-		unpacked(join(root, "Extensions"), ublock, { name: "uBlock Origin Lite", version: "1" })
+		unpacked(join(root, "Extensions"), ublock, {
+			name: "Panel",
+			version: "1",
+			side_panel: { default_path: "/panel.html?from=bark" },
+		})
+		const { extensions, ready } = trackedExtensions(hostOf(root, chrome))
+		await Effect.runPromise(ready)
+		extensions.tabSelected(tab(7))
+		const asked = await Effect.runPromise(
+			Effect.gen(function* () {
+				const heard = yield* extensions.sidePanels.pipe(
+					Stream.take(1),
+					Stream.runCollect,
+					Effect.forkChild({ startImmediately: true }),
+				)
+				yield* extensions.activate(tab(7), button)
+				return yield* Fiber.join(heard)
+			}),
+		)
+		expect(asked).toEqual([
+			SidePanelRequest.Toggle({
+				extension: ublock,
+				url: `chrome-extension://${ublock}/panel.html?from=bark`,
+			}),
+		])
+	})
+
+	it("fails a side panel click whose manifest names no page", async () => {
+		const root = folder()
+		const chrome = fakeChrome(() => ({ sidePanel: true }))
+		unpacked(join(root, "Extensions"), ublock, { name: "Panel", version: "1" })
 		const { extensions, ready } = trackedExtensions(hostOf(root, chrome))
 		await Effect.runPromise(ready)
 		extensions.tabSelected(tab(7))
@@ -308,6 +342,23 @@ describe("declaresActiveTab", () => {
 		expect(declaresActiveTab({ permissions: ["tabs"] })).toBe(false)
 		expect(declaresActiveTab({ optional_permissions: ["activeTab"] })).toBe(false)
 		expect(declaresActiveTab(undefined)).toBe(false)
+	})
+})
+
+describe("sidePanelOf", () => {
+	const id = "a".repeat(32)
+	it("is the page side_panel.default_path names, within the extension", () => {
+		expect(sidePanelOf(id, { side_panel: { default_path: "ui/panel.html#tab" } })).toBe(
+			`chrome-extension://${id}/ui/panel.html#tab`,
+		)
+	})
+
+	it("is none for a manifest that names none, or a page outside the extension", () => {
+		expect(sidePanelOf(id, { side_panel: {} })).toBeUndefined()
+		expect(sidePanelOf(id, { side_panel: { default_path: "" } })).toBeUndefined()
+		expect(sidePanelOf(id, { side_panel: { default_path: "https://example.com/" } })).toBeUndefined()
+		expect(sidePanelOf(id, { side_panel: { default_path: "//example.com/x" } })).toBeUndefined()
+		expect(sidePanelOf(id, undefined)).toBeUndefined()
 	})
 })
 

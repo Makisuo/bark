@@ -27,7 +27,7 @@ import { createInterface } from "node:readline"
 import type { Readable } from "node:stream"
 import { serveCheck } from "./check.ts"
 import { writeElectronFixture } from "./electron-fixture.ts"
-import { writeExtensionFixture } from "./extension-fixture.ts"
+import { writeExtensionFixture, writePanelFixture } from "./extension-fixture.ts"
 import { enginesFor, smokeOptions } from "./smoke-options.ts"
 import {
 	activationsIn,
@@ -286,6 +286,8 @@ const run = async (engine: Engine) => {
 	writeElectronFixture(profile)
 	// An extension with a popup, opened from its button (`checkExtensionPopup`).
 	writeExtensionFixture(profile)
+	// And one with a side panel (`checkExtensionSidePanel`).
+	writePanelFixture(profile)
 	console.log(`[${engine}] Starting Bark Rune`)
 	// The shell as it ships, compiled ahead of time (`scripts/rune.ts`), with a channel for the check site.
 	const shell = join(import.meta.dirname, process.platform === "win32" ? "smoke-main.exe" : "smoke-main")

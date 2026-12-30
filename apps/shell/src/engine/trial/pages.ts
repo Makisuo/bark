@@ -11,8 +11,14 @@ import {
 } from "@bark/protocol"
 import { Browser } from "../../browser.ts"
 import { headless } from "../../env.ts"
+import { clickExtensionButton } from "../../extension-button.ts"
 import { POPUP_GAP } from "../../extension-popup.ts"
-import { POPUP_CHECK_EXTENSION, POPUP_CHECK_SIZE } from "./extension-fixture.ts"
+import {
+	PANEL_CHECK_EXTENSION,
+	panelBadge,
+	POPUP_CHECK_EXTENSION,
+	POPUP_CHECK_SIZE,
+} from "./extension-fixture.ts"
 import {
 	BLOCKING_PAGE_RESULTS,
 	CHECK_BLOCKING,
@@ -1668,6 +1674,56 @@ export const checkExtensionPopup = Effect.fn("Trial.checkExtensionPopup")(functi
 	type("X", 7, "⇧⌘", "x")
 	yield* until("its keys to close the popup", () => browser.extensionPopupBounds() === undefined)
 	console.log("An extension's own keys opened its popup and closed it")
+})
+
+/**
+ * An extension's button docks its side panel beside the tabs, and closes it again. The panel is no tab, to
+ * Bark or to Chrome: it finds the tab beside it as the active one of its window, and hears of a switch to
+ * another, which it says on its button's badge (`extension-fixture.ts`). `url` is the check site's.
+ */
+export const checkExtensionSidePanel = Effect.fn("Trial.checkExtensionSidePanel")(function* (url: string) {
+	const engine = yield* Engine
+	if (!engine.capabilities.extensions) {
+		console.log("Extension side panel skipped: the browser's engine runs no extensions")
+		return
+	}
+	const browser = yield* Browser
+	const extension = () => browser.state().extensions.find((each) => each.name === PANEL_CHECK_EXTENSION)
+	const until = (what: string, ready: () => boolean) =>
+		Effect.sync(ready).pipe(
+			Effect.repeat({ schedule: Schedule.spaced(50), until: Boolean }),
+			Effect.timeout("20 seconds"),
+			Effect.tapError(() =>
+				Effect.sync(() =>
+					console.error("Timed out waiting for", what, JSON.stringify(extension()?.badge)),
+				),
+			),
+		)
+	const home = browser.activeTabId()
+	const count = browser.state().tabs.length
+	yield* until("the side panel's extension to run", () =>
+		runnableExtensions(browser.state()).some((each) => each.name === PANEL_CHECK_EXTENSION),
+	)
+	const id = extension()?.id
+	if (id === undefined || home === null) return yield* Effect.die("The side panel fixture went")
+	const beside = () => extension()?.badge?.text === panelBadge(browser.contentsOf(home)?.url() ?? "")
+	yield* clickExtensionButton(browser, id)
+	yield* until("the side panel", () => browser.state().sidePanel?.extension === id)
+	yield* until("the panel to find the tab beside it", beside)
+	if (browser.state().tabs.length !== count) return yield* Effect.die("The side panel became a tab")
+	const other = browser.openTab(new URL("/?beside-the-side-panel", url).href, true, "Today")
+	yield* until("the panel to follow a switch to another tab", () => {
+		const page = browser.contentsOf(other)
+		return page !== undefined && !page.isLoading() && extension()?.badge?.text === panelBadge(page.url())
+	})
+	browser.run(ShellCommand.cases.CloseTab.make({ id: other }))
+	browser.run(ShellCommand.cases.SelectTab.make({ id: home }))
+	yield* until("the panel to follow the switch back", () => browser.activeTabId() === home && beside())
+	yield* clickExtensionButton(browser, id)
+	yield* until("the side panel to close", () => browser.state().sidePanel === null)
+	console.log(
+		"An extension's button docked its side panel, which followed the tab beside it, and closed it",
+	)
 })
 
 /**
