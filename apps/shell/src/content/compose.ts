@@ -249,6 +249,7 @@ export const composeEngines = <E, R, P>(
 							run,
 							(page) => owners.get(page) ?? first.name,
 						)
+						run(extensions.updates)
 						const session: Session = {
 							profile: options.profile,
 							ready: Effect.forEach([...sessions.values()], (s) => s.ready, {

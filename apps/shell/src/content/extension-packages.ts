@@ -8,29 +8,24 @@ import {
 	type ExtensionPackage,
 	type Extensions,
 } from "@bark/engine"
-import { manifestIcon, manifestName, manifestShortcut } from "@bark/engine/extension-manifest"
+import {
+	installWarnings,
+	manifestIcon,
+	manifestName,
+	manifestShortcut,
+} from "@bark/engine/extension-manifest"
 import * as NodeServices from "@effect/platform-node/NodeServices"
-import { Effect, FileSystem, Layer, Option, Queue, Semaphore, Stream, type Cause } from "effect"
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
+import { Effect, FileSystem, Option, Queue, Schedule, Semaphore, Stream, type Cause } from "effect"
 import { readFileSync, realpathSync } from "node:fs"
 import { join } from "node:path"
-import { extensionIdOf, readCrx, readZip } from "./crx.ts"
+import { extensionIdOf } from "./crx.ts"
+import { updateService, type StorePackage, webStore, type WebStore } from "./web-store.ts"
 
 // The internal tab helper lived alongside user packages in earlier profiles.
 const internal = "mphnednlfgfjienimfdonhkgjdfemfkf"
 const packageId = (id: string) => /^[a-p]{32}$/.test(id) && id !== internal
-// The format compatibility target for the Chrome Web Store source.
-const storeVersion = "160.0.8195.82"
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value)
-
-/** The Web Store's update service, which answers with a package or sends it on to one. */
-const updateService = "https://clients2.google.com/service/update2/crx"
-
-/** The Web Store's address of a package, for the Chrome version Bark's is. */
-const packageUrl = (id: string, chromeVersion: string) =>
-	`${updateService}?response=redirect&acceptformat=crx2,crx3` +
-	`&prodversion=${chromeVersion}&x=${encodeURIComponent(`id=${id}&uc`)}`
 
 /**
  * The extension the Web Store's "Add to Chrome" button asked for, when `download` is Chrome's installer
@@ -99,12 +94,31 @@ const shortcutIn = (manifest: unknown) => {
 	return shortcut === null ? {} : { shortcut }
 }
 
+/**
+ * When the installed extensions are first looked for in the store, once Bark is up and its tabs are, and how
+ * often after, as Chrome does (`kDefaultUpdateFrequencySeconds`).
+ */
+export const UPDATE_FIRST = "10 minutes"
+export const UPDATE_EVERY = "5 hours"
+
+/** Whether version `a` is after `b`, part by part: `1.10` is after `1.9`, and `1.0` is `1`. */
+const isAfter = (a: string, b: string) => {
+	const [left, right] = [a.split(".").map(Number), b.split(".").map(Number)]
+	for (let at = 0; at < Math.max(left.length, right.length); at++) {
+		const difference = (left[at] ?? 0) - (right[at] ?? 0)
+		if (difference !== 0) return difference > 0
+	}
+	return false
+}
+
 interface PackageHost {
 	readonly folder: string
 	readonly borrowed: string | undefined
 	readonly preinstall: ReadonlyArray<string>
 	readonly approveInstall: SessionHandlers["extensions"]["approveInstall"]
 	readonly runFork: (effect: Effect.Effect<void>) => void
+	/** Where the packages come from: the Chrome Web Store, but for a test's own. */
+	readonly store?: WebStore
 }
 type Package = ExtensionPackage & {
 	readonly name: string
@@ -112,15 +126,22 @@ type Package = ExtensionPackage & {
 	readonly shortcut?: string
 }
 
+/** A package from the store, as `fetchPackage` read it. */
+interface Fetched {
+	readonly id: string
+	readonly name: string
+	readonly version: string
+	readonly manifest: Readonly<Record<string, unknown>>
+	readonly publicKey: Uint8Array
+	readonly entries: StorePackage["entries"]
+}
+
 export const extensionPackages = (host: PackageHost, runtimes: ReadonlyArray<ExtensionRuntime>) => {
 	const locale = Intl.DateTimeFormat().resolvedOptions().locale
 	const installed = new Map<string, Package>()
 	const lock = Semaphore.makeUnsafe(1)
-	// The store is sent no trace id, as `outside-http.ts` says; this layer may not import that one.
-	const files = Layer.merge(
-		NodeServices.layer,
-		FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(HttpClient.TracerPropagationEnabled, false))),
-	)
+	const files = NodeServices.layer
+	const store = host.store ?? webStore
 	const listeners = new Set<Queue.Queue<void, Cause.Done>>()
 	const changes = Stream.callback<void>((queue) =>
 		Effect.acquireRelease(
@@ -196,36 +217,26 @@ export const extensionPackages = (host: PackageHost, runtimes: ReadonlyArray<Ext
 				}
 			}
 		})
-	/** Downloads `id` from the store and unpacks it, with its key, into a folder of its own. */
-	const unpack = (id: string, ask: boolean) =>
+	/** Takes `id`'s latest package from the store, checked and read but not written. */
+	const fetchPackage = (id: string) =>
 		Effect.gen(function* () {
-			const fs = yield* FileSystem.FileSystem
-			const response = yield* HttpClient.get(packageUrl(id, storeVersion)).pipe(
-				Effect.flatMap(HttpClientResponse.filterStatusOk),
-				Effect.timeout("2 minutes"),
-			)
-			const bytes = new Uint8Array(yield* response.arrayBuffer)
-			const { crx, entries, manifest } = yield* Effect.try(() => {
-				const crx = readCrx(bytes)
-				const entries = readZip(crx.zip)
-				const text = entries.find((entry) => entry.name === "manifest.json")?.data
-				// BOUNDARY: the manifest as the store packed it.
-				const manifest: unknown =
-					text === undefined ? undefined : JSON.parse(new TextDecoder().decode(text))
-				return { crx, entries, manifest }
-			})
-			if (crx.id !== id) return yield* Effect.fail(`The store sent ${crx.id} for ${id}`)
+			const { publicKey, entries, manifest } = yield* store.download(id)
 			if (!isRecord(manifest)) return yield* Effect.fail("The package has no manifest")
 			const version = manifest["version"]
 			if (typeof version !== "string" || !/^\d+(?:\.\d+){0,3}$/.test(version))
 				return yield* Effect.fail("Invalid extension version")
-			// Startup loads every installed folder. Keep the package in memory until approved.
 			const name =
 				manifestName(manifest, locale, (locale) => {
 					const file = entries.find((entry) => entry.name === `_locales/${locale}/messages.json`)
 					return file && new TextDecoder().decode(file.data)
 				}) ?? id
-			if (ask && !(yield* host.approveInstall({ id, name, manifest }))) return undefined
+			return { id, name, version, manifest, publicKey, entries }
+		})
+
+	/** Writes a package, with its key, into a folder of its version's. */
+	const unpack = ({ id, name, version, manifest, publicKey, entries }: Fetched) =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
 			const folder = join(host.folder, id, `${version}_0`)
 			yield* fs.remove(folder, { recursive: true, force: true })
 			for (const entry of entries) {
@@ -235,7 +246,7 @@ export const extensionPackages = (host: PackageHost, runtimes: ReadonlyArray<Ext
 				yield* fs.makeDirectory(join(path, ".."), { recursive: true })
 				yield* fs.writeFile(path, entry.data)
 			}
-			const keyed = { ...manifest, key: Buffer.from(crx.publicKey).toString("base64") }
+			const keyed = { ...manifest, key: Buffer.from(publicKey).toString("base64") }
 			yield* fs.makeDirectory(folder, { recursive: true })
 			yield* fs.writeFileString(join(folder, "manifest.json"), JSON.stringify(keyed, null, 2))
 			return { id, path: realpathSync(folder), name, version, borrowed: false, ...shortcutIn(manifest) }
@@ -259,8 +270,12 @@ export const extensionPackages = (host: PackageHost, runtimes: ReadonlyArray<Ext
 				if (!packageId(id) || !runtimes.some((runtime) => runtime.accepts?.(id) ?? true))
 					return yield* failed(id)("No runtime accepts this extension")
 				if (installed.has(id)) return true
-				const approved = yield* unpack(id, options?.ask === true).pipe(Effect.mapError(failed(id)))
-				if (!approved) return false
+				// Startup loads every installed folder: the package is kept in memory until approved.
+				const fetched = yield* fetchPackage(id).pipe(Effect.mapError(failed(id)))
+				const { name, manifest } = fetched
+				if (options?.ask === true && !(yield* host.approveInstall({ id, name, manifest })))
+					return false
+				const approved = yield* unpack(fetched).pipe(Effect.mapError(failed(id)))
 				installed.set(id, approved)
 				yield* publish()
 				if (!runtimes.some((runtime) => runtime.support(id) === "Available")) {
@@ -273,10 +288,79 @@ export const extensionPackages = (host: PackageHost, runtimes: ReadonlyArray<Ext
 				return true
 			}).pipe(Effect.provide(files)),
 		)
+
+	/** The versions the person did not want for what they ask for: each is asked about once while Bark runs. */
+	const declined = new Set<string>()
+	const busy = (id: string) => runtimes.some((runtime) => runtime.busy?.(id) === true)
+	const runs = (runtime: ExtensionRuntime, each: Package) =>
+		runtime.runs?.(each) ?? runtime.support(each.id) === "Available"
+
+	/**
+	 * Puts the store's newer `version` of an extension in the place of the one installed, without a word, as
+	 * Chrome does; one that can do more than the last is asked about first. It waits for a later check while
+	 * the extension's popup is open. The old version stays, and goes on running, when an engine that ran it
+	 * does not load the new one. Its files stay until Bark next starts (`ready`), as a private profile may
+	 * run them.
+	 */
+	const update = (id: string, version: string) =>
+		Effect.gen(function* () {
+			const old = installed.get(id)
+			if (!old || !isAfter(version, old.version) || declined.has(`${id}@${version}`) || busy(id)) return
+			const fetched = yield* fetchPackage(id)
+			if (!isAfter(fetched.version, old.version)) return
+			const could = new Set(installWarnings(manifestIn(old.path)))
+			const added = installWarnings(fetched.manifest).filter((line) => !could.has(line))
+			const { name, manifest } = fetched
+			if (added.length > 0 && !(yield* host.approveInstall({ id, name, manifest, added }))) {
+				declined.add(`${id}@${version}`)
+				return
+			}
+			yield* lock.withPermits(1)(
+				Effect.gen(function* () {
+					// Removed, or its popup opened, while the package came or the person was asked.
+					if (installed.get(id) !== old || busy(id)) return
+					const ran = runtimes.filter((runtime) => runs(runtime, old))
+					const next = yield* unpack(fetched)
+					installed.set(id, next)
+					yield* publish()
+					const taken =
+						ran.length > 0
+							? ran.every((runtime) => runs(runtime, next))
+							: runtimes.some((runtime) => runs(runtime, next))
+					if (taken) return
+					installed.set(id, old)
+					yield* publish()
+					yield* discard(id, join(host.folder, id, `${old.version}_0`))
+					yield* Effect.logWarning(`No engine loaded version ${next.version} of ${old.name}`)
+				}),
+			)
+		}).pipe(Effect.ignore({ log: "Warn", message: `Could not update the extension ${id}` }))
+
+	const checkForUpdates = Effect.gen(function* () {
+		const own = [...installed.values()].flatMap(({ id, version, borrowed }) =>
+			borrowed ? [] : [{ id, version }],
+		)
+		if (own.length === 0) return
+		const newest = yield* store.newest(own)
+		yield* Effect.forEach(newest, ([id, version]) => update(id, version), { discard: true })
+	}).pipe(
+		Effect.provide(files),
+		Effect.ignore({ log: "Warn", message: "Could not check the extensions for updates" }),
+	)
+	/** Keeps the installed extensions up to date for as long as it runs. */
+	const updates = checkForUpdates.pipe(
+		Effect.repeat(Schedule.spaced(UPDATE_EVERY)),
+		Effect.delay(UPDATE_FIRST),
+		Effect.asVoid,
+	)
+
 	const ready = lock
 		.withPermits(1)(
 			Effect.gen(function* () {
 				yield* scan(host.folder, false)
+				// What an update left behind.
+				for (const { id, version } of installed.values())
+					yield* discard(id, join(host.folder, id, `${version}_0`))
 				if (host.borrowed && runtimes.some((runtime) => runtime.borrowed))
 					yield* scan(host.borrowed, true)
 				if (!installed.size) return
@@ -315,6 +399,7 @@ export const extensionPackages = (host: PackageHost, runtimes: ReadonlyArray<Ext
 	}
 	return {
 		ready,
+		updates,
 		catalog: {
 			list: () =>
 				[...installed.values()].map(({ id, name, version, shortcut }) => ({

@@ -53,11 +53,11 @@ export const profileExtensions = (
 		if (session.extensionRuntime) runtimes.set(name, session.extensionRuntime)
 	const entries = [...runtimes]
 	const primary = entries.find(([, runtime]) => runtime.provider) ?? entries[0]
-	if (!primary) return { extensions: noExtensions, ready: Effect.void }
+	if (!primary) return { extensions: noExtensions, ready: Effect.void, updates: Effect.void }
 	const [defaultName, first] = primary
 	const sources = [...runtimes.values()]
 
-	const { catalog, ready } = extensionPackages(
+	const { catalog, ready, updates } = extensionPackages(
 		{
 			folder: options.extensionsPath ?? join(options.profilePath, "Extensions"),
 			borrowed: options.borrowedExtensionsPath,
@@ -150,5 +150,5 @@ export const profileExtensions = (
 			return target.activate(ui, action)
 		},
 	}
-	return { extensions, ready }
+	return { extensions, ready, updates }
 }

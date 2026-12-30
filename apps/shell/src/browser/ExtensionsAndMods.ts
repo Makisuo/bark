@@ -131,17 +131,19 @@ export class ExtensionsAndMods extends Context.Service<ExtensionsAndMods>()(
 				void runFork(clickExtensionButton({ window, activateExtension: activateOrSay }, id))
 			}
 
-			const approveExtensionInstall = ({ name, manifest }: ExtensionInstallRequest) => {
-				const warnings = installWarnings(manifest)
+			const approveExtensionInstall = ({ name, manifest, added }: ExtensionInstallRequest) => {
+				const warnings = added ?? installWarnings(manifest)
+				const lines = warnings.map((line) => `• ${line}`).join("\n")
 				return desktop
 					.ask(window, {
 						kind: "Question",
-						message: `Add “${name}”?`,
-						detail:
-							warnings.length === 0
+						message: added ? `Update “${name}”?` : `Add “${name}”?`,
+						detail: added
+							? `The new version could also:\n${lines}`
+							: warnings.length === 0
 								? ""
-								: `It can:\n${warnings.map((line) => `• ${line}`).join("\n")}`,
-						buttons: ["Add Extension", "Cancel"],
+								: `It can:\n${lines}`,
+						buttons: added ? ["Update", "Not Now"] : ["Add Extension", "Cancel"],
 						defaultButton: 0,
 						cancelButton: 1,
 					})

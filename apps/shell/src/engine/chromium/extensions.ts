@@ -375,6 +375,9 @@ export const chromiumExtensions = (host: ChromiumExtensionsHost): ExtensionRunti
 		),
 		support: (id) =>
 			installed.some((each) => each.id === id && each.enabled) ? "Available" : "Unavailable",
+		runs: ({ id, path }) =>
+			installed.some((each) => each.id === id && each.path === path && each.enabled),
+		busy: (id) => open?.extension === id,
 		retire: closePopup,
 		reconcile: (packages, removed) =>
 			Effect.gen(function* () {

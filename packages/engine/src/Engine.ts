@@ -759,6 +759,8 @@ export interface ExtensionInstallRequest {
 	readonly name: string
 	/** BOUNDARY: its `manifest.json` as the store or its file gave it, for `installWarnings` to decode. */
 	readonly manifest: unknown
+	/** For an update of one installed: what it could not do before, of `installWarnings`. */
+	readonly added?: ReadonlyArray<string>
 }
 
 /** A package approved and installed by Bark. Its directory is read-only to secondary engines. */
@@ -826,6 +828,10 @@ export interface ExtensionRuntime extends Pick<
 	readonly disabled?: Effect.Effect<ReadonlyArray<string>>
 	readonly reconcile: (packages: ReadonlyArray<ExtensionPackage>, removed?: string) => Effect.Effect<void>
 	readonly support: (id: string) => ExtensionSupport
+	/** Whether it runs this very package, where it can run another version; else `support` says. */
+	readonly runs?: (each: ExtensionPackage) => boolean
+	/** Whether an update of the extension would take something from the person now: its popup is open. */
+	readonly busy?: (id: string) => boolean
 	readonly retire: () => void
 }
 
