@@ -32,6 +32,8 @@ const noExtensions: Extensions = {
 	logs: () => [],
 	popupDocument: Option.none(),
 	badge: () => undefined,
+	buttonFace: () => undefined,
+	optionsPage: () => undefined,
 }
 
 /**
@@ -102,6 +104,7 @@ export const profileExtensions = (
 		...catalog,
 		provider: first.provider ?? noExtensions.provider,
 		popupDocument: first.popupDocument,
+		optionsPage: first.optionsPage ?? noExtensions.optionsPage,
 		list: () =>
 			catalog.list().map((each) => ({
 				...each,
@@ -128,6 +131,7 @@ export const profileExtensions = (
 		},
 		menuItems: (page, request) => owner(page)?.menuItems(page, request) ?? [],
 		badge: (id) => current()?.badge(id),
+		buttonFace: (id) => current()?.buttonFace?.(id),
 		activate: (ui, action) => {
 			const target = current()
 			const page = activePage()

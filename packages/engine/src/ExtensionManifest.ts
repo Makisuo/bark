@@ -256,6 +256,20 @@ export const manifestIcon = (manifest: unknown, size: number): string | null => 
 	return file === undefined ? null : file.replace(/^\/+/, "")
 }
 
+const decodeOptions = Schema.decodeUnknownOption(
+	Schema.Struct({
+		options_ui: Schema.optionalKey(Schema.Struct({ page: Schema.optionalKey(Schema.String) })),
+		options_page: Schema.optionalKey(Schema.String),
+	}),
+)
+
+/** The extension's options page as a path in its folder, or `null` when it has none. */
+export const manifestOptionsPage = (manifest: unknown): string | null => {
+	const decoded = Option.getOrUndefined(decodeOptions(manifest))
+	const page = decoded?.options_ui?.page ?? decoded?.options_page
+	return page === undefined || page === "" ? null : page.replace(/^\/+/, "")
+}
+
 const Keys = Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.String)])
 const decodeCommands = Schema.decodeUnknownOption(
 	Schema.Struct({

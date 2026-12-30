@@ -204,12 +204,14 @@ const PinnedExtensions = (h: H, browser: BrowserState) => [
 					h
 						.extension(PinnedExtensionTrigger, {
 							name: e.name,
-							icon: e.icon,
+							title: e.face?.title,
+							icon: e.face?.icon ?? e.icon,
 							badge: e.badge,
 						})
 						.key(e.id)
 						.ref(pinnedExtensionButton(e.id))
-						.on("press", () => AppMessage.ClickedPinnedExtension({ id: e.id })),
+						.on("press", () => AppMessage.ClickedPinnedExtension({ id: e.id, menu: false }))
+						.on("contextMenu", () => AppMessage.ClickedPinnedExtension({ id: e.id, menu: true })),
 				),
 		),
 ]

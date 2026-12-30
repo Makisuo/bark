@@ -23,7 +23,7 @@ export class WorkspaceProjection extends Context.Service<WorkspaceProjection>()(
 	{
 		make: Effect.gen(function* () {
 			const { prefs } = yield* BrowserPrefs
-			const { iconUrl, extensionIcon, overlays, snapshots } = yield* WindowChrome
+			const { iconUrl, extensionIcon, extensionFace, overlays, snapshots } = yield* WindowChrome
 			const { profiles, current, themeStore, browserSync } = yield* ProfileRegistry
 			const tabStore = yield* TabStore
 			const {
@@ -160,6 +160,7 @@ export class WorkspaceProjection extends Context.Service<WorkspaceProjection>()(
 						.map(({ id, name, version, runtimes, shortcut }) => {
 							const badge = cur.session.extensions.badge?.(id)
 							const icon = extensionIcon(cur.session.extensions, id, version)
+							const face = extensionFace(cur.session.extensions, id)
 							return {
 								id,
 								name,
@@ -168,6 +169,7 @@ export class WorkspaceProjection extends Context.Service<WorkspaceProjection>()(
 								...(runtimes && { runtimes }),
 								...(badge !== undefined && { badge }),
 								...(icon !== undefined && { icon }),
+								...(face !== undefined && { face }),
 								...(shortcut !== undefined && { shortcut }),
 							}
 						}),

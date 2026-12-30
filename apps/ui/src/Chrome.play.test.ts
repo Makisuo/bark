@@ -305,3 +305,31 @@ it("shows a manual update failure over the release card and restores the card wh
 			expect(shell.sent).toEqual([{ _tag: "DismissUpdatedCard" }])
 		}),
 	))
+
+it("shows the icon and words an extension gave its button, and asks for its menu on a right click", () =>
+	runPlay(
+		Effect.gen(function* () {
+			const { shell, play, show } = yield* mountChrome
+			const reader = {
+				id: "reader",
+				name: "Dark Reader",
+				version: "1",
+				pinned: true,
+				icon: "bark-icon://own",
+			}
+			const state = { ...sidebar(1), activeProfileId: testBrowser.activeProfileId }
+			yield* show({ ...state, extensions: [reader] })
+			const trigger = button("Dark Reader")
+			yield* play.expect(trigger).toHaveAttribute("title", "Dark Reader")
+			yield* show({
+				...state,
+				extensions: [{ ...reader, face: { icon: "bark-icon://off", title: "Off on this site" } }],
+			})
+			yield* play.expect(trigger).toHaveAttribute("title", "Off on this site")
+			yield* play
+				.expect(Locator.inside(trigger, HtmlLocator.role("presentation")))
+				.toHaveAttribute("src", "bark-icon://off")
+			yield* play.fire(trigger, "contextmenu", { x: 40, y: 12 })
+			expect(shell.sent).toMatchObject([{ _tag: "ActivateExtension", id: "reader", menu: true }])
+		}),
+	))

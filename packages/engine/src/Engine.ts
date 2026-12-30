@@ -786,6 +786,14 @@ export interface ExtensionBadge {
 	readonly color: string
 }
 
+/** What an extension drew its button as over a tab, in place of what its manifest says. */
+export interface ExtensionFace {
+	/** The picture it set (`action.setIcon`), as a `data:` URL of a PNG. */
+	readonly icon?: string
+	/** What its button says it is (`action.setTitle`, or its manifest's). */
+	readonly title?: string
+}
+
 /** A session's extensions, and how its tabs are told to them. */
 export interface ExtensionAction {
 	readonly id: string
@@ -807,6 +815,10 @@ export interface ExtensionRuntime extends Pick<
 	| "menuItems"
 > {
 	readonly provider?: Extensions["provider"]
+	/** On an engine that can say what an extension's button looks like now. */
+	readonly buttonFace?: Extensions["buttonFace"]
+	/** On an engine whose extensions' own pages open in a tab. */
+	readonly optionsPage?: Extensions["optionsPage"]
 	/** The runtime accepts read-only packages borrowed from another profile. */
 	readonly borrowed?: boolean
 	readonly accepts?: (id: string) => boolean
@@ -836,6 +848,13 @@ export interface Extensions {
 	 * engine cannot say. A change comes with `changes`.
 	 */
 	readonly badge: (id: string) => ExtensionBadge | undefined
+	/**
+	 * What it drew its button as over the selected tab; none when it looks as its manifest says, or the
+	 * engine cannot say. A change comes with `changes`.
+	 */
+	readonly buttonFace: (id: string) => ExtensionFace | undefined
+	/** The address of its options page, which a tab can open; none when it has none. */
+	readonly optionsPage: (id: string) => string | undefined
 	readonly has: (id: string) => boolean
 	/** Its icon as a PNG of at least `size` pixels square, for a menu; none when it has none. */
 	readonly icon: (id: string, size: number) => Uint8Array | undefined

@@ -3,7 +3,7 @@ import { Effect } from "effect"
 import { actionAvailable, actionOf, actionSupported, APP_MENUS } from "@bark/protocol"
 import type { MenuItem } from "@bark/engine/desktop"
 import { withBrowser } from "./engine/portable/test-browser.ts"
-import { appMenuOf, type AppMenuRuns, drawnAppMenu, type NativeMenuItem } from "./app-menu.ts"
+import { appMenuOf, type AppMenuRuns, drawnAppMenu, installAppMenu, type NativeMenuItem } from "./app-menu.ts"
 
 /** Every item, in submenus too. */
 const everyItem = (items: ReadonlyArray<NativeMenuItem>): ReadonlyArray<NativeMenuItem> =>
@@ -76,7 +76,14 @@ describe("The drawn app menu", () => {
 		withBrowser((browser) =>
 			Effect.sync(() => {
 				const idle = () => {}
-				const runs = { action: idle, select: idle, minimize: idle, zoom: idle, quit: idle }
+				const runs = {
+					action: idle,
+					select: idle,
+					extension: idle,
+					minimize: idle,
+					zoom: idle,
+					quit: idle,
+				}
 				for (const menu of APP_MENUS) {
 					const items = drawnAppMenu(browser.state(), menu, runs)
 					expect(items.length, menu).toBeGreaterThan(0)
@@ -174,5 +181,76 @@ describe("The macOS menu bar", () => {
 				expect(agentItem(false)).toMatchObject({ title: "Turn On Agent Control" })
 				expect(agentItem(true)).toMatchObject({ title: "Turn Off Agent Control" })
 			}),
+		))
+
+	it("lists the profile's extensions by name with their icons, over adding and managing them", () =>
+		withBrowser((browser) =>
+			Effect.sync(() => {
+				const extension = (id: string, name: string) => ({ id, name, version: "1", pinned: false })
+				const state = {
+					...browser.state(),
+					extensions: [extension("reader", "Dark Reader"), extension("block", "Ad Block")],
+				}
+				const icons = (id: string) => (id === "reader" ? "cGljdHVyZQ==" : undefined)
+				const menu = appMenuOf(state, icons).find(({ title }) => title === "Extensions")
+				expect(menu?.items.slice(0, 3)).toEqual([
+					{ kind: "extension", id: "block", title: "Ad Block" },
+					{ kind: "extension", id: "reader", title: "Dark Reader", icon: "cGljdHVyZQ==" },
+					{ kind: "separator" },
+				])
+				expect(menu?.items.at(-1)).toMatchObject({ kind: "action", action: "ManageExtensions" })
+
+				const ran: Array<string> = []
+				const idle = () => {}
+				const drawn = choices(
+					drawnAppMenu(state, "Extensions", {
+						action: idle,
+						select: idle,
+						extension: (id) => void ran.push(id),
+						minimize: idle,
+						zoom: idle,
+						quit: idle,
+					}),
+				)
+				drawn.get("Dark Reader")?.()
+				expect(ran).toEqual(["reader"])
+			}),
+		))
+
+	it("sends an extension's icon with the menu, reading it once for each version", () =>
+		withBrowser((browser) =>
+			Effect.gen(function* () {
+				const lines: Array<string> = []
+				let read = 0
+				let version = "1"
+				let change = () => {}
+				yield* installAppMenu(
+					{
+						state: () => ({
+							...browser.state(),
+							extensions: [{ id: "reader", name: "Dark Reader", version, pinned: false }],
+						}),
+						onChange: (listener) => {
+							change = listener
+							return () => {}
+						},
+						extensionIcon: () => {
+							read += 1
+							return new TextEncoder().encode("picture")
+						},
+					},
+					(line) => void lines.push(line),
+				)
+				expect(lines).toHaveLength(1)
+				expect(lines[0]).toContain(
+					'{"kind":"extension","id":"reader","title":"Dark Reader","icon":"cGljdHVyZQ=="}',
+				)
+				change()
+				expect(lines).toHaveLength(1)
+				expect(read).toBe(1)
+				version = "2"
+				change()
+				expect(read).toBe(2)
+			}).pipe(Effect.scoped),
 		))
 })

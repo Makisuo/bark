@@ -1276,6 +1276,7 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 				OverlayBlur: () => {},
 				SelectAt: () => {},
 				MenuAction: () => {},
+				ExtensionButton: () => {},
 				Link: () => {},
 				Motion: () => {},
 				Appearance: () => {},

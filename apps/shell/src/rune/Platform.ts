@@ -62,10 +62,7 @@ export class RunePlatform extends Context.Service<
 			readonly cookieKey?: (root: string) => Layer.Layer<CookieKey>
 		}
 		readonly picture?: (ask: Ask, url: string, side: number) => Effect.Effect<Option.Option<string>>
-		readonly menu?: (
-			browser: { state: () => BrowserState; onChange: (listener: () => void) => () => void },
-			write: Write,
-		) => Effect.Effect<void, never, Scope.Scope>
+		readonly menu?: (browser: MenuBrowser, write: Write) => Effect.Effect<void, never, Scope.Scope>
 		readonly alert?: (box: MessageBox) => string | undefined
 	}
 >()("bark/rune/Platform") {}
