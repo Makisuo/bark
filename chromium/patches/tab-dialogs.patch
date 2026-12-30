@@ -1,0 +1,106 @@
+Bark: give a tab's dialog a host in an embedder's window.
+
+TabDialogManager makes a tab's dialog a child of the browser window's primary
+widget and CHECKs that there is one. An embedder's window
+(BrowserWindowInterface::IsEmbedderWindow) is no views::Widget, so the first such
+dialog ended the process: the HTTPS-First warning (HttpsFirstDialogUi), on any
+http page whose site refuses HTTPS. There the dialog is now a child of the view
+the window's WebContentsModalDialogHost names, which also places it and says
+whether the window is active, as for a web-modal dialog (passkeys.patch, which
+attaches such a widget to the AppKit window).
+
+Upstream-Status: Inappropriate (coupled to cef-bark-tabs.patch and embedder-window-guards.patch)
+Owner: bark-chromium
+Remove-When: Bark drops BarkBrowserWindow or TabDialogManager hosts dialogs in a window with no primary widget
+
+diff --git a/chrome/browser/ui/tabs/tab_dialog_manager.cc b/chrome/browser/ui/tabs/tab_dialog_manager.cc
+index 160bdf2..ce47f8b 100644
+--- a/chrome/browser/ui/tabs/tab_dialog_manager.cc
++++ b/chrome/browser/ui/tabs/tab_dialog_manager.cc
+@@ -99,9 +99,31 @@ bool PlatformClipsChildrenToViewport() {
+ #endif
+ }
+ 
++// Bark: an embedder's window (BrowserWindowInterface::IsEmbedderWindow) is no
++// views::Widget, so a tab's dialog has no primary window widget to be a child
++// of. Its host is the window's WebContentsModalDialogHost, as a web-modal
++// dialog's is (constrained_window_views.cc): the dialog is a child of the
++// host's view, and the host places it, in screen coordinates. Null for any
++// other window.
++web_modal::WebContentsModalDialogHost* GetEmbedderDialogHost(
++    TabInterface* tab_interface) {
++  BrowserWindowInterface* const host_browser_window =
++      tab_interface->GetBrowserWindowInterface();
++  if (!host_browser_window || !host_browser_window->IsEmbedderWindow()) {
++    return nullptr;
++  }
++  return host_browser_window->GetWebContentsModalDialogHostForTab(
++      tab_interface);
++}
++
+ gfx::Rect GetModalDialogBounds(views::Widget* widget,
+                                TabInterface* tab_interface,
+                                const gfx::Size& size) {
++  // Bark: an embedder's window places the dialog itself, on the screen.
++  if (auto* const embedder_host = GetEmbedderDialogHost(tab_interface)) {
++    return gfx::Rect(embedder_host->GetDialogPosition(size), size);
++  }
++
+   BrowserWindowInterface* const host_browser_window =
+       tab_interface->GetBrowserWindowInterface();
+   gfx::Point position =
+@@ -316,14 +338,23 @@ std::unique_ptr<views::Widget> TabDialogManager::CreateTabScopedDialog(
+   CHECK_EQ(ui::mojom::ModalType::kChild, delegate->GetModalType(),
+            base::NotFatalUntil::M162);
+   views::Widget* host = GetHostWidget();
+-  CHECK(host);
++  // Bark: in an embedder's window the dialog is a child of the window's own
++  // view (GetEmbedderDialogHost).
++  gfx::NativeView parent;
++  if (host) {
++    parent = host->GetNativeView();
++  } else if (auto* const embedder_host =
++                 GetEmbedderDialogHost(tab_interface_)) {
++    parent = embedder_host->GetHostView();
++  }
++  CHECK(parent);
+ 
+   if (base::FeatureList::IsEnabled(features::kTabModalUsesDesktopWidget)) {
+     delegate->set_use_desktop_widget_override(true);
+   }
+ 
+   return base::WrapUnique(views::DialogDelegate::CreateDialogWidget(
+-      delegate, gfx::NativeWindow(), host->GetNativeView()));
++      delegate, gfx::NativeWindow(), parent));
+ }
+ 
+ void TabDialogManager::ShowDialog(views::Widget* widget,
+@@ -377,8 +408,13 @@ void TabDialogManager::ShowDialog(views::Widget* widget,
+   // window) is painted as active. This prevents a background browser window
+   // from becoming foreground on showing the dialog.
+   views::Widget* const host_widget = GetHostWidget();
+-  if (host_widget && host_widget->ShouldPaintAsActive() &&
+-      !params_->should_show_inactive) {
++  // Bark: an embedder's window says whether it is the active one.
++  auto* const embedder_host =
++      host_widget ? nullptr : GetEmbedderDialogHost(tab_interface_);
++  const bool host_is_active =
++      host_widget ? host_widget->ShouldPaintAsActive()
++                  : embedder_host && embedder_host->ShouldActivateDialog();
++  if (host_is_active && !params_->should_show_inactive) {
+     widget_->Show();
+   } else {
+     widget->ShowInactive();
+@@ -493,6 +529,12 @@ void TabDialogManager::UpdateModalDialogBounds() {
+   const gfx::Size size = widget_->GetRootView()->GetPreferredSize({});
+ 
+   if (!host_widget) {
++    // Bark: an embedder's window has no widget and still places the dialog.
++    if (!params_->get_dialog_bounds && GetEmbedderDialogHost(tab_interface_)) {
++      widget_->SetBounds(
++          GetModalDialogBounds(widget_.get(), tab_interface_, size));
++      return;
++    }
+     widget_->SetSize(size);
+     return;
+   }

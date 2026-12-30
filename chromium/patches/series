@@ -11,5 +11,6 @@ speech-on-device.patch
 shown-pages-tabs-discard.patch
 picture-in-picture.patch
 passkeys.patch
+tab-dialogs.patch
 bluetooth-prompt-shutdown.patch
 tab-freezing.patch
