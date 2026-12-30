@@ -1711,10 +1711,14 @@ export const checkExtensionSidePanel = Effect.fn("Trial.checkExtensionSidePanel"
 	yield* until("the side panel", () => browser.state().sidePanel?.extension === id)
 	yield* until("the panel to find the tab beside it", beside)
 	if (browser.state().tabs.length !== count) return yield* Effect.die("The side panel became a tab")
-	const other = browser.openTab(new URL("/?beside-the-side-panel", url).href, true, "Today")
+	const other = browser.openTab(
+		new URL(`${CHECK_LINK.path}#beside-the-side-panel`, url).href,
+		true,
+		"Today",
+	)
 	yield* until("the panel to follow a switch to another tab", () => {
-		const page = browser.contentsOf(other)
-		return page !== undefined && !page.isLoading() && extension()?.badge?.text === panelBadge(page.url())
+		const at = browser.contentsOf(other)?.url() ?? ""
+		return at.endsWith("beside-the-side-panel") && extension()?.badge?.text === panelBadge(at)
 	})
 	browser.run(ShellCommand.cases.CloseTab.make({ id: other }))
 	browser.run(ShellCommand.cases.SelectTab.make({ id: home }))

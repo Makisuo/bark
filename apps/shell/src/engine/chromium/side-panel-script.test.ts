@@ -17,5 +17,7 @@ it("answers tabs.getCurrent with no tab, by its promise and by its callback", as
 })
 
 it("leaves a page without chrome.tabs as it is", () => {
-	expect(() => runInNewContext(SIDE_PANEL_SCRIPT, {})).not.toThrow()
+	const page = { chrome: { runtime: {} } }
+	runInNewContext(SIDE_PANEL_SCRIPT, page)
+	expect(page).toEqual({ chrome: { runtime: {} } })
 })

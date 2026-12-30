@@ -169,7 +169,8 @@ stock CEF everything above runs as before.
   address (`StrayClient`) and opens it as a tab of Bark's, in front. The extension was told Chrome's tab,
   which closes: an extension that keeps the id it made (`tabs.create`'s answer) loses track of it.
 - **Popups and side panels** are no tabs: an extension's popup or panel page stays Alloy style, outside
-  `tabs.query`, where the tab beside it is the active one of the current window.
+  `tabs.query`, where the tab beside it is the active one of the current window. A side panel is told
+  `tabs.getCurrent` is no tab, as in Chrome (`side-panel-script.ts`).
 - **A page made before it is in a window** is a tab of the profile's Bark window last made key, or, with
   none yet, of a `Browser` of no window, whose tabs the first window's `Browser` takes.
 
