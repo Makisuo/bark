@@ -3029,7 +3029,12 @@ describe("What a portable host's page asks the browser", () => {
 						"Ada (old) (Example CA)",
 						"Send None",
 					])
-					expect(answers()[0]).toEqual({ op: "clientCertificate", id: page.id, serial: 1, index: 1 })
+					expect(answers()[0]).toEqual({
+						op: "clientCertificate",
+						id: page.id,
+						serial: 1,
+						index: 1,
+					})
 					choice = 2
 					memory.emit({ ...asked, serial: 2 })
 					yield* until(() => answers().length === 2)
@@ -3171,6 +3176,54 @@ describe("What a portable host's page asks the browser", () => {
 				expect(answers()[1]).toEqual({ op: "permission", id: page.id, serial: 8, value: true })
 				expect(browser.state().prompt).toBeNull()
 			}),
+		))
+
+	it("tells an engine that shows notifications which sites may, before it answers the one that asks", () =>
+		withBrowser(
+			(browser, memory) =>
+				Effect.gen(function* () {
+					const { page } = yield* loadedTab(browser, "https://chat.example/")
+					expect(browser.state().unsupported).not.toContain("WebNotifications")
+					const said = () =>
+						memory.commands.filter(
+							(each) => each.op === "notificationSites" || each.op === "permission",
+						)
+					const sites = (allowed: ReadonlyArray<string>, blocked: ReadonlyArray<string>) => ({
+						op: "notificationSites",
+						id: 0,
+						profile: "default",
+						allowed,
+						blocked,
+					})
+					memory.emit({
+						_tag: "Permission",
+						id: page.id,
+						serial: 7,
+						permissions: ["Notifications"],
+						source: "https://chat.example",
+						mainFrame: true,
+					})
+					yield* until(() => browser.state().prompt !== null)
+					browser.run(
+						ShellCommand.cases.AnswerPermissionPrompt.make({
+							id: browser.state().prompt!.id,
+							answer: "Allow",
+						}),
+					)
+					yield* until(() => said().length === 2)
+					expect(said()).toEqual([
+						sites(["https://chat.example"], []),
+						{ op: "permission", id: page.id, serial: 7, value: true },
+					])
+					const set = (permission: "Camera" | "Notifications", setting: "Ask" | "Block") =>
+						browser.run(ShellCommand.cases.SetSitePermission.make({ permission, setting }))
+					// Another permission's change is nothing to it.
+					set("Camera", "Block")
+					set("Notifications", "Block")
+					set("Notifications", "Ask")
+					expect(said().slice(2)).toEqual([sites([], ["https://chat.example"]), sites([], [])])
+				}),
+			{ features: ["SitePermissions", "WebNotifications"] },
 		))
 
 	it("asks over a Little Arc's page, as a command line tool's sign-in there needs, and answers the host", () =>

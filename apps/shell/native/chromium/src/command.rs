@@ -151,6 +151,12 @@ pub(crate) enum Command {
         profile: Profile,
         action: Extensions,
     },
+    /// The sites that may show notifications in a profile, and those that may not (`notices.rs`).
+    NotificationSites {
+        profile: String,
+        allowed: Vec<String>,
+        blocked: Vec<String>,
+    },
     /// What the menus of the profile's pages add, under a submenu named `label`.
     PageMenu {
         profile: String,
@@ -306,6 +312,12 @@ impl<'a> Fields<'a> {
     }
     fn object(&self, key: &str) -> Read<&'a Map<String, Value>> {
         self.required(key, "an object", Value::as_object)
+    }
+    fn names(&self, key: &str) -> Read<Vec<String>> {
+        self.required(key, "a list of strings", |value| {
+            let names = value.as_array()?.iter();
+            names.map(|name| name.as_str().map(str::to_owned)).collect()
+        })
     }
     fn strings(&self, key: &str) -> Read<()> {
         self.optional(key, "a list of strings", |value| {
@@ -561,6 +573,11 @@ fn command(op: &str, f: &Fields) -> Read<Command> {
         "capture" => Command::Capture {
             max_width: f.opt_number("maxWidth")?,
         },
+        "notificationSites" => Command::NotificationSites {
+            profile: f.string("profile")?,
+            allowed: f.names("allowed")?,
+            blocked: f.names("blocked")?,
+        },
         "pageMenu" => Command::PageMenu {
             profile: f.string("profile")?,
             label: f.string("label")?,
@@ -725,6 +742,25 @@ mod tests {
             menu("video").unwrap_err().reason,
             "no such menu context: video"
         );
+    }
+
+    #[test]
+    fn reads_which_sites_may_show_notifications() {
+        let sites = |allowed: Value| {
+            decode(&line(json!({
+                "op": "notificationSites", "id": 0, "profile": "default", "root": "/r",
+                "allowed": allowed, "blocked": ["https://b"],
+            })))
+        };
+        assert_eq!(
+            sites(json!(["https://a"])).unwrap().command,
+            Command::NotificationSites {
+                profile: "default".into(),
+                allowed: vec!["https://a".into()],
+                blocked: vec!["https://b".into()],
+            }
+        );
+        assert!(sites(json!([1])).is_err());
     }
 
     #[test]

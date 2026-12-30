@@ -254,6 +254,17 @@ const pageCommands = [
 	}),
 	Schema.Struct({ op: Schema.Literal("retire"), id, profile: Schema.String }),
 	/**
+	 * The sites of the profile that may show notifications, and those that may not, by origin: all of them,
+	 * in place of those said before (`Session.setNotificationSites`). Only to a host with `WebNotifications`.
+	 */
+	Schema.Struct({
+		op: Schema.Literal("notificationSites"),
+		id: none,
+		profile: Schema.String,
+		allowed: Schema.Array(Schema.String),
+		blocked: Schema.Array(Schema.String),
+	}),
+	/**
 	 * What the profile's pages' own menus add, under a submenu named `label`, each where its `context` is
 	 * under the pointer, as `Session.setPageMenu` says. The one chosen comes back as `MenuItem`.
 	 */
@@ -634,7 +645,9 @@ export const Event = Schema.TaggedUnion({
 	Permission: {
 		id,
 		serial: Schema.Int,
-		permissions: Schema.Array(Schema.Literals(["Camera", "Microphone", "Location", "LocalNetwork"])),
+		permissions: Schema.Array(
+			Schema.Literals(["Camera", "Microphone", "Location", "Notifications", "LocalNetwork"]),
+		),
 		source: Schema.String,
 		mainFrame: Schema.Boolean,
 	},

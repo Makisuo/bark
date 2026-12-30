@@ -27,6 +27,7 @@ use desktop::*;
 mod blocking;
 mod command;
 mod extensions;
+mod notices;
 mod popups;
 mod sound;
 mod tabs;
@@ -706,12 +707,21 @@ enum Question {
     /// The certificates a server would take, of which one, or none, is sent.
     ClientCertificate(SelectClientCertificateCallback, Vec<X509Certificate>),
     Media(MediaAccessCallback, u32),
-    /// A prompt, with CEF's id for it, which it names when the prompt is gone without an answer, and the
-    /// page's request context, where Chromium keeps the answer (`forget_chromium_answers`).
-    Prompt(PermissionPromptCallback, u64, Option<RequestContext>),
+    Prompt(Prompt),
     External(String),
     /// "Leave site?" as the shell closes the page (`tryClose`): `true` leaves.
     Leave(JsdialogCallback),
+}
+
+/// A permission prompt of Chromium's, which the shell shows.
+struct Prompt {
+    callback: PermissionPromptCallback,
+    /// CEF's id for it, which it names when the prompt is gone without an answer.
+    id: u64,
+    /// The page's, where Chromium keeps the answer (`forget_chromium_answers`).
+    context: Option<RequestContext>,
+    /// The profile and the site, when it asks to show notifications (`notices.rs`).
+    notifies: Option<(String, String)>,
 }
 
 /// What a download does next, done once the state is let go, since CEF may call back into it.

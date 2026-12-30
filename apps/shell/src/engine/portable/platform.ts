@@ -21,6 +21,7 @@ import {
 	type PageMenu,
 	type EngineSession,
 	type EngineSessionHandlers,
+	type NotificationSites,
 	type SessionOptions,
 	SessionFailed,
 	type View,
@@ -428,6 +429,10 @@ const portableEngine = (name: string, hooks: EngineHooks = {}) =>
 								download: (url) =>
 									transport.send({ op: "download", id: 0, profile, store, url }),
 								setPageMenu: Option.some((menu: PageMenu) => pageMenus.set(profile, menu)),
+								...(transport.features?.includes("WebNotifications") && {
+									setNotificationSites: (sites: NotificationSites) =>
+										transport.send({ op: "notificationSites", id: 0, profile, ...sites }),
+								}),
 							}
 							return session
 						}),

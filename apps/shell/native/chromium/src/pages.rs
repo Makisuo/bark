@@ -61,6 +61,11 @@ pub(crate) fn apply(envelope: Envelope, view: *mut c_void) {
         Command::Dispose { unload } => dispose(id, *unload),
         Command::Blocking => set_blocking(&envelope.raw),
         Command::BlockingPaused => set_blocking_paused(&envelope.raw),
+        Command::NotificationSites {
+            profile,
+            allowed,
+            blocked,
+        } => notices::set(profile, allowed, blocked),
         // Only macOS draws a page's menu itself (`PageMenus` in `macos.rs`).
         #[cfg(target_os = "macos")]
         Command::PageMenu { profile, label, items } => macos::set_page_menu(profile, label, items),
@@ -491,6 +496,7 @@ pub(crate) fn unpark(key: i32, now: bool) {
 pub(crate) fn retire(profile: &str) {
     extensions::retire(profile);
     forget_dark_origins(profile);
+    notices::forget(profile);
     let keys: Vec<u32> = with(|state| {
         state.contexts.remove(profile);
         state.cookie_feeds.remove(profile);

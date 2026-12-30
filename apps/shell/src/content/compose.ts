@@ -282,6 +282,9 @@ export const composeEngines = <E, R, P>(
 										for (const set of menus) set(menu)
 									})
 								: Option.none(),
+							setNotificationSites: (allowed) => {
+								for (const each of sessions.values()) each.setNotificationSites?.(allowed)
+							},
 							download: (url) => {
 								const target = [...members].find(
 									([name, member]) =>

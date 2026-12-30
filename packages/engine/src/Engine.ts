@@ -1000,6 +1000,18 @@ interface SessionServices {
 	 * `context` is under the pointer.
 	 */
 	readonly setPageMenu: Option.Option<(menu: PageMenu) => void>
+	/**
+	 * On an engine that shows its sites' notifications: the sites that may show them and those that may not,
+	 * in place of what was said before. The engine needs them beside its questions, since a site shows a
+	 * notification without asking again.
+	 */
+	readonly setNotificationSites?: (sites: NotificationSites) => void
+}
+
+/** Whose notifications a profile shows, and whose it does not, by origin; any other site has yet to ask. */
+export interface NotificationSites {
+	readonly allowed: ReadonlyArray<string>
+	readonly blocked: ReadonlyArray<string>
 }
 
 /** A complete snapshot and a batch upsert. Expired values remove keys.

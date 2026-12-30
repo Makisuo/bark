@@ -184,8 +184,8 @@ const linkScript = isolatedScript(
 export const freezes = (asked: string | undefined) => asked === "1" || asked === "quick"
 
 /**
- * Chromium's pages: its DevTools, the site's camera, microphone and location asked of the browser, Picture
- * in Picture, and `view-source:` pages, which Chromium shows itself. A window a page opens with a size
+ * Chromium's pages: its DevTools, the site's camera, microphone, location and notifications asked of the
+ * browser, Picture in Picture, and `view-source:` pages, which Chromium shows itself. A window a page opens with a size
  * keeps its opener, in a window beside the browser's (`popups.rs`); an element shown full screen fills
  * the window (`FullScreen`); and the tab's sound is its media elements' (`sound-page.ts`). It keeps
  * nothing of a page that closes. Agent control drives a tab through the page's own DevTools protocol
@@ -203,6 +203,7 @@ export const chromium: NativeEngine<"Chromium"> = {
 		"PictureInPicture",
 		"ViewSource",
 		"AutoDarkMode",
+		"WebNotifications",
 		...(freezes(process.env.BARK_TAB_FREEZING) ? (["Freezing"] as const) : []),
 	],
 	drive: chromiumDevTools,

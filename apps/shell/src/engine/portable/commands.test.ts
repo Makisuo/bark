@@ -100,6 +100,15 @@ const commands = {
 		},
 	],
 	retire: [{ op: "retire", id: 0, profile: "private" }],
+	notificationSites: [
+		{
+			op: "notificationSites",
+			id: 0,
+			profile: "default",
+			allowed: ["https://chat.example"],
+			blocked: ["https://news.example"],
+		},
+	],
 	pageMenu: [
 		{
 			op: "pageMenu",

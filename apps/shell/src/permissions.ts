@@ -3,6 +3,7 @@
  * every permission request. Pure, so it is tested without Electron; `browser.ts` reads and writes the
  * file, hands Chromium's requests to `verdictFor`, and prompts for those it says to `Ask` about.
  */
+import type { NotificationSites } from "@bark/engine"
 import {
 	type PermissionSetting,
 	SITE_PERMISSIONS,
@@ -74,6 +75,15 @@ export const withSetting = (
 
 export const withoutOrigin = (decisions: ReadonlyArray<Decision>, origin: string): ReadonlyArray<Decision> =>
 	decisions.filter((each) => each.origin !== origin)
+
+/** The sites decided about for notifications, as an engine that shows them is told (`NotificationSites`). */
+export const notificationSites = (decisions: ReadonlyArray<Decision>): NotificationSites => {
+	const origins = (setting: Decision["setting"]) =>
+		decisions
+			.filter((each) => each.permission === "Notifications" && each.setting === setting)
+			.map((each) => each.origin)
+	return { allowed: origins("Allow"), blocked: origins("Block") }
+}
 
 /**
  * What a Chromium permission comes to before anyone's decision is read. As in Chrome, what nothing asks

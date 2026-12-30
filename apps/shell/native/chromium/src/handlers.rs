@@ -925,6 +925,7 @@ wrap_request_context_handler! {
         fn on_request_context_initialized(&self, request_context: Option<&mut RequestContext>) {
             if let Some(context) = request_context {
                 set_profile_prefs(context, "a profile");
+                notices::opened(context, &self.profile);
             }
         }
 
@@ -1208,7 +1209,14 @@ wrap_permission_handler! {
             use sys::cef_media_access_permission_types_t as M;
             let audio = M::CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE as u32;
             let video = M::CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE as u32;
-            // The screen, or what it plays, is never given.
+            let screen = M::CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE as u32
+                | M::CEF_MEDIA_PERMISSION_DESKTOP_AUDIO_CAPTURE as u32;
+            // The screen, a window or a tab (`getDisplayMedia`) is Chrome's to ask about, in its own picker,
+            // where the person chooses which: allowed here, the page would be given one unasked. A request
+            // for this tab alone names nothing.
+            if requested_permissions & !screen == 0 {
+                return 0;
+            }
             let asked = permissions_of(&[
                 (requested_permissions & video != 0, "Camera"),
                 (requested_permissions & audio != 0, "Microphone"),
@@ -1259,24 +1267,36 @@ wrap_permission_handler! {
             let network = P::CEF_PERMISSION_TYPE_LOOPBACK_NETWORK as u32
                 | P::CEF_PERMISSION_TYPE_LOCAL_NETWORK as u32
                 | P::CEF_PERMISSION_TYPE_LOCAL_NETWORK_ACCESS_DEPRECATED as u32;
-            // Anything else a site asks of Chromium (notifications, the clipboard, MIDI) is refused.
+            let notifications = P::CEF_PERMISSION_TYPE_NOTIFICATIONS as u32;
+            // Anything else a site asks of Chromium (the clipboard, MIDI) is refused.
             let asked = permissions_of(&[
                 (requested_permissions & camera != 0, "Camera"),
                 (requested_permissions & microphone != 0, "Microphone"),
                 (requested_permissions & location != 0, "Location"),
+                (requested_permissions & notifications != 0, "Notifications"),
                 (requested_permissions & network != 0, "LocalNetwork"),
             ]);
-            let Some(permissions) = asked
-                .filter(|_| requested_permissions & !(camera | microphone | location | network) == 0)
+            let known = camera | microphone | location | notifications | network;
+            let Some(permissions) = asked.filter(|_| requested_permissions & !known == 0)
             else {
                 callback.cont(PermissionRequestResult::DENY);
                 return 1;
             };
             let source = requesting_origin.map(text).and_then(|url| origin_of(&url)).unwrap_or_default();
+            // A site shows them without asking again, so what it was answered is settled with Chromium.
+            let profile = with(|state| state.pages.get(&id).map(|page| page.profile.clone())).flatten();
+            let notifies = profile
+                .filter(|_| requested_permissions & notifications != 0)
+                .map(|profile| (profile, source.clone()));
             ask(
                 "Permission",
                 id,
-                Question::Prompt(callback.clone(), prompt_id, context),
+                Question::Prompt(Prompt {
+                    callback: callback.clone(),
+                    id: prompt_id,
+                    context,
+                    notifies,
+                }),
                 json!({
                     "permissions": permissions,
                     "mainFrame": own_origin(id, &source),
@@ -1296,7 +1316,7 @@ wrap_permission_handler! {
             // with it, and an answer that comes after settles nothing.
             let gone = with(|state| {
                 let serial = state.questions.iter().find_map(|(serial, (_, question))| {
-                    matches!(question, Question::Prompt(_, id, _) if *id == prompt_id).then_some(*serial)
+                    matches!(question, Question::Prompt(prompt) if prompt.id == prompt_id).then_some(*serial)
                 })?;
                 state.questions.remove(&serial)
             })
