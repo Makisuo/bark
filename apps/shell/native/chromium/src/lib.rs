@@ -703,6 +703,8 @@ const ERR_ABORTED: i32 = -3;
 enum Question {
     SignIn(AuthCallback),
     Trust(Callback),
+    /// The certificates a server would take, of which one, or none, is sent.
+    ClientCertificate(SelectClientCertificateCallback, Vec<X509Certificate>),
     Media(MediaAccessCallback, u32),
     /// A prompt, with CEF's id for it, which it names when the prompt is gone without an answer, and the
     /// page's request context, where Chromium keeps the answer (`forget_chromium_answers`).

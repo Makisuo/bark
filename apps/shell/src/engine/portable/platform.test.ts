@@ -3004,6 +3004,48 @@ describe("What a portable host's page asks the browser", () => {
 		)
 	})
 
+	it("asks which certificate says who the person is, and sends the one they chose or none", () => {
+		const boxes: Array<{ readonly message: string; readonly buttons: ReadonlyArray<string> }> = []
+		let choice = 1
+		return withBrowser(
+			(browser, memory) =>
+				Effect.gen(function* () {
+					const { page } = yield* loadedTab(browser, "https://a.example/")
+					const answers = () => memory.commands.filter((each) => each.op === "clientCertificate")
+					const asked = {
+						_tag: "ClientCertificate",
+						id: page.id,
+						url: "https://intranet.example:8443",
+						certificates: [
+							{ subject: "Ada", issuer: "Example CA" },
+							{ subject: "Ada (old)", issuer: "Example CA" },
+						],
+					} as const
+					memory.emit({ ...asked, serial: 1 })
+					yield* until(() => answers().length === 1)
+					expect(boxes[0]?.message).toContain("intranet.example:8443")
+					expect(boxes[0]?.buttons).toEqual([
+						"Ada (Example CA)",
+						"Ada (old) (Example CA)",
+						"Send None",
+					])
+					expect(answers()[0]).toEqual({ op: "clientCertificate", id: page.id, serial: 1, index: 1 })
+					choice = 2
+					memory.emit({ ...asked, serial: 2 })
+					yield* until(() => answers().length === 2)
+					expect(answers()[1]).toEqual({ op: "clientCertificate", id: page.id, serial: 2 })
+				}),
+			{
+				desktop: {
+					ask: (_, box) => {
+						boxes.push({ message: box.message, buttons: box.buttons ?? [] })
+						return Effect.succeed(choice)
+					},
+				},
+			},
+		)
+	})
+
 	it("refuses an untrusted certificate when the person goes back", () =>
 		withBrowser((browser, memory) =>
 			Effect.gen(function* () {

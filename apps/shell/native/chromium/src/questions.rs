@@ -20,7 +20,9 @@ pub(crate) fn ask(tag: &str, id: i64, question: Question, mut fields: Value) {
 pub(crate) fn answer(answered: &command::Answer, id: i64) {
     use command::{Allowing, Answer};
     let serial = match answered {
-        Answer::Credentials { serial, .. } | Answer::Allow { serial, .. } => *serial,
+        Answer::Credentials { serial, .. }
+        | Answer::Certificate { serial, .. }
+        | Answer::Allow { serial, .. } => *serial,
     };
     let Some(question) = with(|state| {
         let (page, _) = state.questions.get(&serial)?;
@@ -37,22 +39,34 @@ pub(crate) fn answer(answered: &command::Answer, id: i64) {
     };
     let allowed = matches!(answered, Answer::Allow { value: true, .. });
     let op = match answered {
-        Answer::Credentials { .. } => None,
+        Answer::Credentials { .. } | Answer::Certificate { .. } => None,
         Answer::Allow { op, .. } => Some(*op),
     };
     match (op, question) {
-        (None, Question::SignIn(callback)) => {
-            let Answer::Credentials { username, password, .. } = answered else {
-                return;
-            };
-            match (username, password) {
-                (Some(name), Some(password)) => callback.cont(
+        (None, Question::SignIn(callback)) if matches!(answered, Answer::Credentials { .. }) => {
+            match answered {
+                Answer::Credentials {
+                    username: Some(name),
+                    password: Some(password),
+                    ..
+                } => callback.cont(
                     Some(&CefString::from(name.as_str())),
                     Some(&CefString::from(password.as_str())),
                 ),
                 // Nobody signs in: the load goes on to the server's own page for that.
                 _ => callback.cancel(),
             }
+        }
+        (None, Question::ClientCertificate(callback, mut offered))
+            if matches!(answered, Answer::Certificate { .. }) =>
+        {
+            let chosen = match answered {
+                Answer::Certificate {
+                    index: Some(index), ..
+                } => usize::try_from(*index).ok(),
+                _ => None,
+            };
+            callback.select(chosen.and_then(|index| offered.get_mut(index)))
         }
         (Some(Allowing::Leave), Question::Leave(callback)) => {
             // Stay: the page is the shell's again, and a later close asks afresh.
@@ -133,6 +147,7 @@ pub(crate) fn forget_questions(id: i64) {
         match question {
             Question::SignIn(callback) => callback.cancel(),
             Question::Trust(callback) => callback.cancel(),
+            Question::ClientCertificate(callback, _) => callback.select(None),
             Question::Media(callback, _) => callback.cancel(),
             Question::Prompt(callback, _, context) => {
                 callback.cont(PermissionRequestResult::DENY);

@@ -1143,6 +1143,47 @@ wrap_request_handler! {
             );
             1
         }
+
+        // Unanswered, Chrome opens a chooser hung from a window of its own, which Bark's is not.
+        fn on_select_client_certificate(
+            &self,
+            browser: Option<&mut Browser>,
+            _is_proxy: ::std::os::raw::c_int,
+            host: Option<&CefString>,
+            port: ::std::os::raw::c_int,
+            certificates: Option<&[Option<X509Certificate>]>,
+            callback: Option<&mut SelectClientCertificateCallback>,
+        ) -> ::std::os::raw::c_int {
+            let Some(callback) = callback else { return 0 };
+            let offered: Vec<X509Certificate> =
+                certificates.unwrap_or_default().iter().flatten().cloned().collect();
+            let Some(id) = popups::asker_of(browser).filter(|_| !offered.is_empty()) else {
+                callback.select(None);
+                return 1;
+            };
+            let name = |principal: Option<X509CertPrincipal>| {
+                principal
+                    .map(|each| CefString::from(&each.display_name()).to_string())
+                    .unwrap_or_default()
+            };
+            let shown: Vec<Value> = offered
+                .iter()
+                .map(|each| json!({ "subject": name(each.subject()), "issuer": name(each.issuer()) }))
+                .collect();
+            let host = host.map(text).unwrap_or_default();
+            let url = if port == 443 {
+                format!("https://{host}")
+            } else {
+                format!("https://{host}:{port}")
+            };
+            ask(
+                "ClientCertificate",
+                id,
+                Question::ClientCertificate(callback.clone(), offered),
+                json!({ "url": url, "certificates": shown }),
+            );
+            1
+        }
     }
 }
 

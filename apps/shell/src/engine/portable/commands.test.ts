@@ -114,6 +114,10 @@ const commands = {
 		{ op: "credentials", id: 1, serial: 6 },
 	],
 	trust: [{ op: "trust", id: 1, serial: 7, value: false }],
+	clientCertificate: [
+		{ op: "clientCertificate", id: 1, serial: 7, index: 0 },
+		{ op: "clientCertificate", id: 1, serial: 8 },
+	],
 	external: [{ op: "external", id: 1, serial: 8, value: true }],
 	permission: [{ op: "permission", id: 1, serial: 9, value: true }],
 	navigating: [{ op: "navigating", id: 1, serial: 10 }],

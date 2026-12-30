@@ -189,6 +189,8 @@ pub(crate) enum Answer {
         username: Option<String>,
         password: Option<String>,
     },
+    /// The place of the certificate to send in the list the page was asked with, or none.
+    Certificate { serial: i64, index: Option<i64> },
     /// `trust`, `external`, `permission` and `leave`: whether the page may.
     Allow {
         op: Allowing,
@@ -484,6 +486,10 @@ fn command(op: &str, f: &Fields) -> Read<Command> {
             serial: f.int("serial")?,
             username: f.opt_string("username")?,
             password: f.opt_string("password")?,
+        }),
+        "clientCertificate" => Command::Answer(Answer::Certificate {
+            serial: f.int("serial")?,
+            index: f.opt_int("index")?,
         }),
         "trust" | "external" | "permission" | "leave" => Command::Answer(Answer::Allow {
             op: match op {

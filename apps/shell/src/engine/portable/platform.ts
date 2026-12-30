@@ -260,6 +260,7 @@ const portableEngine = (name: string, hooks: EngineHooks = {}) =>
 						DownloadDone: downloads.ended,
 						SignIn: questions.signIn,
 						Certificate: questions.certificate,
+						ClientCertificate: questions.clientCertificate,
 						External: questions.external,
 						Permission: questions.permission,
 						Navigating: questions.navigating,

@@ -36,6 +36,8 @@
 {"op":"credentials","id":1,"serial":5,"username":"bark","password":"secret","root":"/bark/Chromium","engine":"chromium"}
 {"op":"credentials","id":1,"serial":6,"root":"/bark/Chromium","engine":"chromium"}
 {"op":"trust","id":1,"serial":7,"value":false,"root":"/bark/Chromium","engine":"chromium"}
+{"op":"clientCertificate","id":1,"serial":7,"index":0,"root":"/bark/Chromium","engine":"chromium"}
+{"op":"clientCertificate","id":1,"serial":8,"root":"/bark/Chromium","engine":"chromium"}
 {"op":"external","id":1,"serial":8,"value":true,"root":"/bark/Chromium","engine":"chromium"}
 {"op":"permission","id":1,"serial":9,"value":true,"root":"/bark/Chromium","engine":"chromium"}
 {"op":"navigating","id":1,"serial":10,"root":"/bark/Chromium","engine":"chromium"}

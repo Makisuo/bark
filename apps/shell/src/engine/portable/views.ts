@@ -41,6 +41,7 @@ const NOT_A_VIEWS: ReadonlySet<Event["_tag"]> = new Set([
 	"DownloadDone",
 	"SignIn",
 	"Certificate",
+	"ClientCertificate",
 	"External",
 	"Permission",
 	"Navigating",

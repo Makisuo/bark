@@ -174,7 +174,8 @@ export type ViewCommand = typeof ViewCommand.Type
 /**
  * What the shell answers a page that asked: `credentials` answers `SignIn` with the name and password to
  * sign in with, or neither to sign in as nobody; `trust` answers `Certificate` (whether to go on to the site
- * anyway), `external` answers `External` (whether to open it) and `permission` answers `Permission` (whether
+ * anyway), `clientCertificate` answers `ClientCertificate` with the place in its list of the one to send, or none
+ * to send none, `external` answers `External` (whether to open it) and `permission` answers `Permission` (whether
  * the page may have what it asked for); `navigating` answers `Navigating`: the page may go on, with what had
  * to be done first done.
  */
@@ -191,6 +192,12 @@ const pageAnswers = [
 		id,
 		serial: Schema.Int,
 		value: Schema.Boolean,
+	}),
+	Schema.Struct({
+		op: Schema.Literal("clientCertificate"),
+		id,
+		serial: Schema.Int,
+		index: Schema.optional(Schema.Int),
 	}),
 	Schema.Struct({ op: Schema.Literal("navigating"), id, serial: Schema.Int }),
 ] as const
@@ -597,6 +604,17 @@ export const Event = Schema.TaggedUnion({
 		mainFrame: Schema.Boolean,
 	},
 	/**
+	 * A server asks for a certificate that says who the person is, and the system has some it would take. The
+	 * connection waits for `clientCertificate` with this `serial`. `url` is the server's, with its port when
+	 * that is not 443.
+	 */
+	ClientCertificate: {
+		id,
+		serial: Schema.Int,
+		url: Schema.String,
+		certificates: Schema.Array(Schema.Struct({ subject: Schema.String, issuer: Schema.String })),
+	},
+	/**
 	 * The page went to a link another app opens (`mailto:`, `tel:`, an app's own scheme), and stays where
 	 * it is. Nothing opens until `external` allows it, with this `serial`. `app` is the app the system
 	 * would open it in, and `source` the address of the frame that asked.
@@ -724,6 +742,7 @@ export const ENGINE_EVENTS: ReadonlySet<Event["_tag"]> = new Set<Event["_tag"]>(
 	"DownloadDone",
 	"SignIn",
 	"Certificate",
+	"ClientCertificate",
 	"External",
 	"Permission",
 	"MenuItem",
