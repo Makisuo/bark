@@ -175,9 +175,10 @@ pub(crate) const DISABLED_FEATURES: &[&str] = &[
     // ten when memory is plentiful; Bark keeps five (not yet measured in Bark: docs/rune-chromium.md,
     // "Memory").
     "ScalableFrameEviction",
-    // The HTTPS-First warning as a dialog on the tab. Chromium CHECKs that a tab's dialog is modal to its
-    // tab (`tab_dialog_manager.cc`), which this one is not in CEF, so a page it warned of ended Bark, and
-    // again at each start while its tab was the one shown. Off, the warning is a page, as it was.
+    // The HTTPS-First warning as a dialog on the tab. Chromium makes a tab's dialog a child of its browser
+    // window's widget and CHECKs that there is one (`TabDialogManager::CreateTabScopedDialog`). Bark's
+    // window has none, so a page it warned of ended Bark, and again at each start while its tab was the
+    // one shown. Off, the warning is a page, as it was.
     "HttpsFirstDialogUi",
 ];
 

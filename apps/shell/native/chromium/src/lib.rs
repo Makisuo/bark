@@ -1001,9 +1001,9 @@ mod tests {
 
     #[test]
     fn an_http_page_is_warned_of_on_a_page_not_in_a_dialog() {
-        // Chromium 160 CHECKs that a tab's dialog is modal to its tab (`tab_dialog_manager.cc`), which the
-        // HTTPS-First warning's is not in CEF: loading such a page ended Bark, at every start while the tab
-        // was the one shown.
+        // Chromium 160 CHECKs that a tab's dialog has its browser window's widget to be a child of
+        // (`tab_dialog_manager.cc`), and Bark's window has none: loading a page the HTTPS-First dialog
+        // warned of ended Bark, at every start while the tab was the one shown.
         assert!(DISABLED_FEATURES.contains(&"HttpsFirstDialogUi"));
     }
 
