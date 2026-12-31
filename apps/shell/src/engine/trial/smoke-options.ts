@@ -28,6 +28,7 @@ export const SMOKE_CHECKS = {
 	checkDevices: ["chromium"],
 	checkWidevineHandoff: ["chromium"],
 	checkExtensionPopup: ["chromium"],
+	checkExtensionSidePanel: ["chromium"],
 	checkStopLoading: ["chromium", "webkit"],
 	checkRendererGone: ["chromium"],
 	checkEarlyPopup: ["chromium"],

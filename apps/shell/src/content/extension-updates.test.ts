@@ -48,6 +48,8 @@ const profile = (
 		badge: () => undefined,
 		changes: Stream.empty,
 		popups: Stream.empty,
+		sidePanels: Stream.empty,
+		sidePanelView: Option.none(),
 		tabAdded: () => {},
 		tabSelected: () => {},
 		tabRemoved: () => {},

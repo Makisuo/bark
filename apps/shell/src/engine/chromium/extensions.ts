@@ -8,6 +8,7 @@ import {
 	type HostWindow,
 	type Page,
 	ScriptFailed,
+	SidePanelRequest,
 	type View,
 } from "@bark/engine"
 import { manifestOptionsPage } from "@bark/engine/extension-manifest"
@@ -19,6 +20,7 @@ import { manifestIn } from "../../content/extension-packages.ts"
 import { events, type ExtensionsRequest, type RequestFailed } from "../portable/transport.ts"
 import { extensionPopup, POPUP_MAX, POPUP_MIN } from "../extension-popup.ts"
 import { type PopupTabs, popupScript } from "./popup-script.ts"
+import { SIDE_PANEL_SCRIPT, SIDE_PANEL_TOLD } from "./side-panel-script.ts"
 import { ask, newToken, TAB_IDS_ID, TAB_IDS_VERSION, tabIdsFiles } from "./tab-ids.ts"
 
 /** What a profile's extensions need of the Chromium engine they run in. */
@@ -70,6 +72,10 @@ const PopupManifest = Schema.Struct({
 	page_action: Schema.optionalKey(Schema.Struct({ default_popup: Schema.optionalKey(Schema.String) })),
 })
 const decodePopupManifest = Schema.decodeUnknownOption(PopupManifest)
+const SidePanelManifest = Schema.Struct({
+	side_panel: Schema.optionalKey(Schema.Struct({ default_path: Schema.optionalKey(Schema.String) })),
+})
+const decodeSidePanelManifest = Schema.decodeUnknownOption(SidePanelManifest)
 /**
  * What Chrome did with a click on a toolbar button over a tab of its own (`tabs.rs` in `bark-chromium`):
  * its popup is to show, its side panel is to toggle, or neither as the extension was told. Null, which
@@ -130,6 +136,15 @@ export const popupOf = (manifest: unknown): string | undefined => {
 	return popup === undefined || popup === "" ? undefined : popup.replace(/^\/+/, "")
 }
 
+/** The address of `extension`'s side panel, as its manifest names it; none for a page outside the extension. */
+export const sidePanelOf = (extension: string, manifest: unknown): string | undefined => {
+	const path = Option.getOrUndefined(decodeSidePanelManifest(manifest))?.side_panel?.default_path
+	if (path === undefined || path === "") return undefined
+	const root = `chrome-extension://${extension}/`
+	const url = URL.parse(path, root)?.href
+	return url?.startsWith(root) ? url : undefined
+}
+
 /** Whether the popup was told of Bark's tabs (`popup-script.ts`): its `tabs.query` is not Chrome's own. */
 const TOLD = `!String(globalThis.chrome?.tabs?.query).includes("[native code]")`
 
@@ -137,10 +152,13 @@ export const chromiumExtensions = (host: ChromiumExtensionsHost): ExtensionRunti
 	let installed: ReadonlyArray<Installed> = []
 	const changes = events<void>()
 	const popups = events<ExtensionPopup>()
+	const sidePanels = events<SidePanelRequest>()
 	/** The pages of the profile's tabs, as the browser tells them (`tabAdded`), and the one selected. */
 	const tabs = new Set<Page>()
 	let selected: Page | undefined
 	let open: { readonly extension: string; readonly view: View } | undefined
+	/** The side panels' pages, by address: one that has closed is destroyed, and goes as the next opens. */
+	const panels = new Map<Page, string>()
 	/** What each extension's button shows over the selected tab, when it shows anything. */
 	let badges: ReadonlyMap<string, ExtensionBadge> = new Map()
 	/** And what it drew the button as there, when not as its manifest does. */
@@ -267,6 +285,22 @@ export const chromiumExtensions = (host: ChromiumExtensionsHost): ExtensionRunti
 			if (!view.page.isDestroyed()) popups.emit(popup)
 		})
 
+	/** A side panel's page, on its way to `url`, that knows it is no tab (`side-panel-script.ts`). */
+	const sidePanelView = (url: string) => {
+		const view = host.createView(SIDE_PANEL_SCRIPT)
+		for (const page of panels.keys()) if (page.isDestroyed()) panels.delete(page)
+		panels.set(view.page, url)
+		host.runFork(
+			Effect.gen(function* () {
+				yield* view.page.loadAndWait(url)
+				// As a popup's, its script may miss the first document: the panel then loads again, with it in.
+				const told = yield* view.page.run(SIDE_PANEL_TOLD).pipe(Effect.orElseSucceed(() => true))
+				if (told === false) yield* view.page.loadAndWait(url)
+			}).pipe(Effect.ignore({ log: "Warn", message: "An extension's side panel did not load" })),
+		)
+		return view
+	}
+
 	/** Asks Chrome to run the click over the selected tab, as its toolbar does; nothing when it cannot. */
 	const runInChrome = (extension: string) =>
 		selected === undefined
@@ -335,10 +369,16 @@ export const chromiumExtensions = (host: ChromiumExtensionsHost): ExtensionRunti
 			const clicked = yield* runInChrome(extension.id)
 			if (Option.isSome(clicked)) {
 				const { popup, sidePanel } = clicked.value
-				if (sidePanel === true)
-					return yield* new ScriptFailed({
-						cause: `${extension.name} opens a side panel, which Bark has not got`,
-					})
+				if (sidePanel === true) {
+					// Chrome says only that the panel is to toggle: the page is the manifest's.
+					const url = sidePanelOf(extension.id, manifestIn(extension.path))
+					if (url === undefined)
+						return yield* new ScriptFailed({
+							cause: `${extension.name} opens a side panel, but its manifest names no page for it`,
+						})
+					sidePanels.emit(SidePanelRequest.Toggle({ extension: extension.id, url }))
+					return
+				}
 				if (popup !== undefined) yield* showPopup(extension.id, popup, action)
 				return
 			}
@@ -377,7 +417,11 @@ export const chromiumExtensions = (host: ChromiumExtensionsHost): ExtensionRunti
 			installed.some((each) => each.id === id && each.enabled) ? "Available" : "Unavailable",
 		runs: ({ id, path }) =>
 			installed.some((each) => each.id === id && each.path === path && each.enabled),
-		busy: (id) => open?.extension === id,
+		busy: (id) =>
+			open?.extension === id ||
+			[...panels].some(
+				([page, url]) => !page.isDestroyed() && url.startsWith(`chrome-extension://${id}/`),
+			),
 		retire: closePopup,
 		reconcile: (packages, removed) =>
 			Effect.gen(function* () {
@@ -444,5 +488,7 @@ export const chromiumExtensions = (host: ChromiumExtensionsHost): ExtensionRunti
 		// Chrome's `contextMenus` items are its own menu's, which Bark's pages do not show.
 		menuItems: () => [],
 		popups: popups.stream,
+		sidePanels: sidePanels.stream,
+		sidePanelView: Option.some(sidePanelView),
 	}
 }

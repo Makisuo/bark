@@ -76,6 +76,8 @@ const fixture = (
 						tabRemoved: () => {},
 						changes: Stream.empty,
 						popups: Stream.empty,
+						sidePanels: Stream.empty,
+						sidePanelView: Option.none(),
 						menuItems: () => [],
 					}),
 				},

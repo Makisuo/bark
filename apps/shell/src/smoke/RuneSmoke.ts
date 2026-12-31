@@ -30,6 +30,7 @@ import {
 	checkScreenSharing,
 	checkPrint,
 } from "../engine/trial/features.ts"
+import { POPUP_CHECK_EXTENSION } from "../engine/trial/extension-fixture.ts"
 import { checkFreezing } from "../engine/trial/freezing.ts"
 import { fuzzHost } from "../engine/trial/fuzz.ts"
 import { fuzzOptions } from "../engine/trial/fuzz-options.ts"
@@ -42,6 +43,7 @@ import {
 	checkEarlyPopup,
 	checkElectronSignIns,
 	checkExtensionPopup,
+	checkExtensionSidePanel,
 	checkPageKeptKeys,
 	checkPageKeys,
 	checkLinkMenu,
@@ -150,7 +152,9 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 			if (hasClass(item, "new-button")) plus = item.id
 			if (hasClass(item, "new-tab")) newTab = item.id
 			if (hasClass(item, "site-controls-button")) siteControls = item.id
-			if (hasClass(item, "extension-action")) extensionButton = item.id
+			// The popup's extension alone: the one with a side panel has a button too.
+			if (hasClass(item, "extension-action") && item.attrs.label?.startsWith(POPUP_CHECK_EXTENSION))
+				extensionButton = item.id
 			// The example mod's own parts (`packages/mod-ui/examples/focus`), which name themselves.
 			if (item.attrs.label === "Log focus session, 1 / 4") compact = item.id
 			if (item.attrs.label === "Open Track focus sessions") openFocus = item.id
@@ -739,6 +743,7 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 					"checkExtensionPopup",
 					checkExtensionPopup(() => extensionButton, click, typeKey),
 				)
+				yield* part("checkExtensionSidePanel", checkExtensionSidePanel(page.url()))
 				yield* part("checkRendererGone", checkRendererGone(page.url()))
 				yield* part("checkEarlyPopup", checkEarlyPopup(page.url()))
 			}
@@ -978,6 +983,7 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 			"checkExtensionPopup",
 			checkExtensionPopup(() => extensionButton, click, typeKey),
 		)
+		yield* part("checkExtensionSidePanel", checkExtensionSidePanel(page.url()))
 		browser.runUserAction("EditTheme", "Ui")
 		yield* check("te-popover")
 		const previous = grain

@@ -9,7 +9,7 @@ import {
 	type View,
 	type ExtensionSupport,
 } from "@bark/engine"
-import { Effect, Option, Schema } from "effect"
+import { Effect, Option, Schema, Stream } from "effect"
 import { DARK_READER } from "../../content/dark-reader.ts"
 import { extensionPopup } from "../extension-popup.ts"
 import type { ExtensionsContext } from "../portable/platform.ts"
@@ -110,6 +110,9 @@ export const webKitExtensions = (host: ExtensionsContext): ExtensionRuntime => {
 		badge: (id) => (status.get(id) === "Available" ? badges.get(id) : undefined),
 		changes: changes.stream,
 		popups: popups.stream,
+		// WebKit has no `sidePanel`.
+		sidePanels: Stream.empty,
+		sidePanelView: Option.none(),
 		tabAdded: (page, window) => {
 			if (tabs.has(page)) return
 			const id = windows.get(window) ?? ++nextWindow

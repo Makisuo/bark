@@ -16,8 +16,8 @@ export interface SidePanelsOptions {
 	readonly profile: () => Profile
 	/** Whether anything is over the pages (an overlay, a page's own full screen), which keeps the keyboard. */
 	readonly covered: () => boolean
-	/** A page view of `owner`'s for an extension page: Chromium's, which runs them. */
-	readonly createView: (owner: Profile) => View
+	/** A page view of `owner`'s for an extension page, on its way to `url`: Chromium's, which runs them. */
+	readonly createView: (owner: Profile, url: string) => View
 	readonly isWebLink: (url: string) => boolean
 	readonly opensFromPage: (url: string) => boolean
 	readonly openTab: (owner: Profile, url: string, activate: boolean) => void
@@ -64,7 +64,7 @@ export const makeSidePanels = (options: SidePanelsOptions) => {
 			return
 		}
 		close(owner)
-		const view = createView(owner)
+		const view = createView(owner, url)
 		view.setBorderRadius(10)
 		const contents = view.page
 		const current = () => panels.get(owner)?.view === view
@@ -113,7 +113,6 @@ export const makeSidePanels = (options: SidePanelsOptions) => {
 			view,
 			watcher,
 		})
-		contents.load(url)
 		if (owner !== profile()) return
 		changed()
 		if (!covered()) contents.focus()
