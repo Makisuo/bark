@@ -5,7 +5,7 @@
  */
 import type { Page } from "@bark/engine"
 import type { SystemMemory } from "@bark/engine/desktop"
-import { shownIdsOf } from "@bark/browser-state"
+import { shownAnywhereOf } from "@bark/browser-state"
 import {
 	type ArchiveReason,
 	littleArcExpired,
@@ -181,7 +181,7 @@ export const makeSleepAndArchive = Effect.fn("Browser.makeSleepAndArchive")(func
 	/** Freezes, resumes and puts to sleep what the memory and the time since each tab was shown say. */
 	const manage = () => {
 		if (options.tearingDown()) return
-		const current = new Set(profiles.flatMap(shownIdsOf))
+		const current = new Set(profiles.flatMap(shownAnywhereOf))
 		const pages = [...tabs.values()].flatMap((open) => {
 			const page = live(open)
 			return page ? [{ open, page, pid: page.processId() }] : []
@@ -302,7 +302,7 @@ export const makeSleepAndArchive = Effect.fn("Browser.makeSleepAndArchive")(func
 	const archiveIdle = () => {
 		if (options.tearingDown()) return
 		const at = now()
-		const shown = new Set(profiles.flatMap(shownIdsOf))
+		const shown = new Set(profiles.flatMap(shownAnywhereOf))
 		for (const owner of profiles) {
 			const { after } = archiveStore.of(owner.id)
 			if (after === "Never") continue

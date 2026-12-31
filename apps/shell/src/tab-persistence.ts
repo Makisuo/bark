@@ -37,7 +37,7 @@ import {
 } from "@bark/browser-state/tabs"
 import { makeSessionWriter } from "./session-writes.ts"
 import type { Pin } from "./pinned-page.ts"
-import type { ChangeSet, SidebarState } from "@bark/browser-state"
+import { type ChangeSet, MAIN_WINDOW, selectedIn, type SidebarState } from "@bark/browser-state"
 import { withRestored } from "@bark/browser-state/groups"
 
 /** A pin as the files keep it: `landed` only when the pin redirected somewhere else. */
@@ -109,7 +109,7 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 			// When it was last on screen, `null` if never, so closing a pinned tab after a relaunch still
 			// shows the one used before it.
 			tab = { ...tab, shownAt: open.shownAt }
-			if (each.activeTabId === id) tab = { ...tab, active: true }
+			if (selectedIn(each, MAIN_WINDOW) === id) tab = { ...tab, active: true }
 			if (folder !== undefined) tab = { ...tab, folder }
 			const name = nameOf(open, zone)
 			if (name !== null) tab = { ...tab, name }
@@ -320,11 +320,12 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 		writers.get(each)?.closed.restored(savedClosedTabs.write(closed))
 		each.dispatch({
 			_tag: "Restore",
+			window: MAIN_WINDOW,
+			id: each.activeTabId ?? marked ?? first ?? null,
 			state: {
 				pinnedTree: treeOfSaved(entries),
 				splits: restoredSplits,
 				closed: restoredClosed,
-				activeTabId: each.activeTabId ?? marked ?? first ?? null,
 			},
 		})
 		return whole

@@ -1,5 +1,5 @@
 /** A session lives only as long as its demo window. All locations resolve to local documents. */
-import { makeBrowserStore } from "@bark/browser-state"
+import { MAIN_WINDOW, makeBrowserStore, selectedIn } from "@bark/browser-state"
 import { toggledCollapsed, withoutClosed } from "@bark/browser-state/groups"
 import {
 	folderNode,
@@ -95,9 +95,9 @@ function space(profile: Profile, session: LocalSession) {
 		seed("flights", "Today")
 		seed("rooms", "Today")
 		seed("weather", "Today")
-		store.dispatch({ _tag: "Select", id: seed("notes", "Today") })
+		store.dispatch({ _tag: "Select", window: MAIN_WINDOW, id: seed("notes", "Today") })
 	} else {
-		store.dispatch({ _tag: "Select", id: seed("roadmap", "Today") })
+		store.dispatch({ _tag: "Select", window: MAIN_WINDOW, id: seed("roadmap", "Today") })
 		seed("pulls", "Today")
 		seed("journal", "Today")
 	}
@@ -110,12 +110,12 @@ function space(profile: Profile, session: LocalSession) {
 		themeId: profile.themeId,
 		pinnedCollapsed: false,
 		snapshot(dark: boolean): Profile {
-			const { order, pinnedTree, activeTabId } = store.state
+			const { order, pinnedTree } = store.state
 			return {
 				...profile,
 				themeId: this.themeId,
 				pinnedCollapsed: this.pinnedCollapsed,
-				activeTabId,
+				activeTabId: selectedIn(store.state, MAIN_WINDOW),
 				tabs: order.map(({ id, zone }) => {
 					return {
 						...tab(id, zone, session, dark),
@@ -274,7 +274,8 @@ export const makeDemo = (
 		const sendNow = (cmd: ShellCommand): void => {
 			const { store, session } = current
 			const { pages, extensions } = session
-			const { activeTabId, order, pinnedTree } = store.state
+			const { order, pinnedTree } = store.state
+			const activeTabId = selectedIn(store.state, MAIN_WINDOW)
 			const active = activeTabId
 				? tab(
 						activeTabId,
@@ -293,12 +294,12 @@ export const makeDemo = (
 				if (compact()) sidebarVisible = false
 				const id = TabId.make("demo-" + ++serial)
 				current.insert(id, page, "Today")
-				store.dispatch({ _tag: "Select", id })
+				store.dispatch({ _tag: "Select", window: MAIN_WINDOW, id })
 			}
 			switch (cmd._tag) {
 				case "SelectTab":
 					current = Array.from(spaces.values()).find((s) => s.session.pages.has(cmd.id)) ?? current
-					current.store.dispatch({ _tag: "Select", id: cmd.id })
+					current.store.dispatch({ _tag: "Select", window: MAIN_WINDOW, id: cmd.id })
 					if (compact()) sidebarVisible = false
 					overlay = null
 					break
@@ -650,7 +651,7 @@ export const makeDemo = (
 		return {
 			...bridge,
 			pageMenu(x: number, y: number) {
-				const id = current.store.state.activeTabId
+				const id = selectedIn(current.store.state, MAIN_WINDOW)
 				const page = id && current.session.pages.get(id)
 				if (!page || overlay || menu) return
 				pageMenuId = MenuId.make(++serial)

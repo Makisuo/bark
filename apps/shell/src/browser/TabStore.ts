@@ -3,7 +3,7 @@
  * pinned folders, shared Favorites, tab drag/rename/switcher state, view reconciliation, sidebar geometry,
  * tab persistence, and profile-switching orchestration.
  */
-import { shownIdsOf } from "@bark/browser-state"
+import { MAIN_WINDOW, shownIdsOf } from "@bark/browser-state"
 import { findFolder, tabsOf as pinnedTabsOf } from "@bark/browser-state/pinned"
 import { placedIn, placeInZone } from "@bark/browser-state/tabs"
 import type { EngineName, Page, PageId, View } from "@bark/engine"
@@ -283,11 +283,11 @@ export class TabStore extends Context.Service<TabStore>()("bark/browser/TabStore
 		}
 		const splitWith = (id: TabId) => tabs.get(id)?.profile.splits.find((split) => split.tabs.includes(id))
 		const shownTabs = () =>
-			shownIdsOf(current()).flatMap((id) => {
+			shownIdsOf(current(), MAIN_WINDOW).flatMap((id) => {
 				const open = tabs.get(id)
 				return open === undefined ? [] : [open]
 			})
-		const isShown = (id: TabId) => shownIdsOf(current()).includes(id)
+		const isShown = (id: TabId) => shownIdsOf(current(), MAIN_WINDOW).includes(id)
 		const shownOrder = (owner: Profile) =>
 			departing.size === 0 ? owner.order : owner.order.filter((placed) => !departing.has(placed.id))
 
@@ -658,7 +658,8 @@ export class TabStore extends Context.Service<TabStore>()("bark/browser/TabStore
 			sessionTabs.add(open.id)
 			if (activate || (owner.activeTabId === null && owner === current())) select(open.id)
 			else {
-				if (owner.activeTabId === null) owner.dispatch({ _tag: "Select", id: open.id })
+				if (owner.activeTabId === null)
+					owner.dispatch({ _tag: "Select", window: MAIN_WINDOW, id: open.id })
 				wake(open)
 				publish()
 			}
@@ -679,7 +680,8 @@ export class TabStore extends Context.Service<TabStore>()("bark/browser/TabStore
 			const open = addTab(owner, zone, page, index)
 			if (owner.activeTabId === null && owner === current()) select(open.id)
 			else {
-				if (owner.activeTabId === null) owner.dispatch({ _tag: "Select", id: open.id })
+				if (owner.activeTabId === null)
+					owner.dispatch({ _tag: "Select", window: MAIN_WINDOW, id: open.id })
 				publish()
 			}
 			return open.id
@@ -768,7 +770,7 @@ export class TabStore extends Context.Service<TabStore>()("bark/browser/TabStore
 			if (current() !== next.profile) showProfile(next.profile)
 			const cur = current()
 			if (cur.activeTabId !== id) hooks.noteTabSwitch(cur, id)
-			cur.dispatch({ _tag: "Select", id })
+			cur.dispatch({ _tag: "Select", window: MAIN_WINDOW, id })
 			views.showTabs()
 			const view = next.view ?? wake(next)
 			cur.session.extensions.tabSelected(view.page)
@@ -785,7 +787,7 @@ export class TabStore extends Context.Service<TabStore>()("bark/browser/TabStore
 			const contents = open === undefined ? undefined : live(open)
 			if (open === undefined || contents === undefined) return
 			if (hooks.findTab() !== id) overlays.closeIfShowing("Find")
-			cur.dispatch({ _tag: "Select", id })
+			cur.dispatch({ _tag: "Select", window: MAIN_WINDOW, id })
 			open.lastShown = open.shownAt = clock.currentTimeMillisUnsafe()
 			open.unseen = false
 			sessionTabs.add(id)

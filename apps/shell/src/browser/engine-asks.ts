@@ -12,7 +12,7 @@ import {
 	type TabId,
 } from "@bark/protocol"
 import { Match } from "effect"
-import { shownIdsOf } from "@bark/browser-state"
+import { MAIN_WINDOW, shownIdsOf } from "@bark/browser-state"
 import { type OpenTab, type Profile, urlOf } from "../browser-model.ts"
 import {
 	alwaysInWebKit,
@@ -115,7 +115,7 @@ export const makeEngineAsks = ({
 	 */
 	const shown = (): EnginePrompt | null => {
 		const focused = shownTab()
-		const onScreen = [focused, ...shownIdsOf(profile()).map((id) => tabs.get(id))]
+		const onScreen = [focused, ...shownIdsOf(profile(), MAIN_WINDOW).map((id) => tabs.get(id))]
 		const asking = onScreen.find((open) => {
 			const ask = open === undefined ? undefined : asks.get(open.id)
 			return open !== undefined && ask !== undefined && askStands(open, ask)

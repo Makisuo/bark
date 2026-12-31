@@ -24,6 +24,7 @@ import {
 	type TabId,
 	type TabZone,
 } from "@bark/protocol"
+import { MAIN_WINDOW } from "@bark/browser-state"
 import { Effect, Equal, type Fiber, Option, Schema } from "effect"
 import { randomUUID } from "node:crypto"
 import { live, type OpenTab, type Profile } from "../browser-model.ts"
@@ -98,7 +99,12 @@ export const makeSplitView = (options: SplitViewOptions) => {
 		// Dropped on the page's edge: the drag is over, and its `dragend` may never come.
 		options.forgetDrag()
 		endDrag()
-		if (options.profile().dispatch({ _tag: "Split", id, side, splitId: newSplitId() })) select(id)
+		if (
+			options
+				.profile()
+				.dispatch({ _tag: "Split", window: MAIN_WINDOW, id, side, splitId: newSplitId() })
+		)
+			select(id)
 	}
 
 	/**
@@ -121,7 +127,17 @@ export const makeSplitView = (options: SplitViewOptions) => {
 		const id = options.addTab(profile, zone, url).id
 		const index = at?.index ?? Infinity
 		const orientation = at?.orientation ?? split?.orientation ?? "Horizontal"
-		if (profile.dispatch({ _tag: "SplitAt", id, index, orientation, splitId: newSplitId() })) select(id)
+		if (
+			profile.dispatch({
+				_tag: "SplitAt",
+				window: MAIN_WINDOW,
+				id,
+				index,
+				orientation,
+				splitId: newSplitId(),
+			})
+		)
+			select(id)
 	}
 
 	/**
@@ -274,8 +290,15 @@ export const makeSplitView = (options: SplitViewOptions) => {
 		const profile = options.profile()
 		const done = SplitDropTarget.match(target, {
 			Insert: ({ index, orientation }) =>
-				profile.dispatch({ _tag: "SplitAt", id, index, orientation, splitId: newSplitId() }),
-			Replace: ({ index }) => profile.dispatch({ _tag: "Replace", id, index }),
+				profile.dispatch({
+					_tag: "SplitAt",
+					window: MAIN_WINDOW,
+					id,
+					index,
+					orientation,
+					splitId: newSplitId(),
+				}),
+			Replace: ({ index }) => profile.dispatch({ _tag: "Replace", window: MAIN_WINDOW, id, index }),
 		})
 		endDrag()
 		if (done) select(id)

@@ -3,7 +3,7 @@
  * a tab's own, the one on several tabs picked together, a folder's, the rest of the site controls, and a
  * narrow sidebar's navigation. Each row runs one of the browser's own actions, which it is handed.
  */
-import { shownIdsOf } from "@bark/browser-state"
+import { MAIN_WINDOW, shownIdsOf } from "@bark/browser-state"
 import {
 	findFolder,
 	foldersOf,
@@ -434,7 +434,7 @@ export const makeTabMenus = ({
 			anchor !== null &&
 			!isShown(id) &&
 			placeOf(anchor)?.zone !== "Favorite" &&
-			shownIdsOf(current()).length < MAX_SPLIT_TABS
+			shownIdsOf(current(), MAIN_WINDOW).length < MAX_SPLIT_TABS
 		const splitItems: Array<MenuItem> = [
 			...(splittable
 				? [MenuItem.Action({ label: "Open in Split View", run: () => splitWithTab(id, "Right") })]
