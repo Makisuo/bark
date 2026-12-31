@@ -605,7 +605,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			yield* TabStore
 		const { extensionPopups } = yield* SecondaryWindows
 		const { sitePermissions, zoomSite, setSiteMuted, clearSiteData } = yield* SiteControls
-		const { boostPages, activateExtension, setExtensionPinned } = yield* ExtensionsAndMods
+		const { boostPages, activateExtension, openExtension, setExtensionPinned } = yield* ExtensionsAndMods
 		const { state } = yield* StateProjection
 		const { shortcuts, requestQuit, run, runUserAction } = yield* CommandDispatcher
 		const agentAccess = yield* makeAgentAccess()
@@ -636,6 +636,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			state,
 			window,
 			activateExtension,
+			openExtension,
+			extensionIcon: (id: string, size: number) => current().session.extensions.icon(id, size),
 			extensionPopupBounds: extensionPopups.bounds,
 			onPopup: extensionPopups.onPopup,
 			session: () => current().session,

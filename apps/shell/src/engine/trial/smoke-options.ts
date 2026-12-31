@@ -18,6 +18,7 @@ export const SMOKE_CHECKS = {
 	checkFileUpload: ["chromium", "webkit"],
 	checkPrint: ["webkit"],
 	checkPermissionPrompts: ["chromium", "webkit"],
+	checkScreenSharing: ["chromium"],
 	checkLeavePage: ["chromium", "webkit"],
 	checkScrolledDraw: ["chromium", "webkit"],
 	checkElectronSignIns: ["chromium", "webkit"],

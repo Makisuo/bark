@@ -157,8 +157,9 @@ export const ExtensionLogLevel = Schema.Literals(["debug", "info", "warning", "e
 export type ExtensionLogLevel = typeof ExtensionLogLevel.Type
 
 /**
- * A line an extension logged since Bark started: in its service worker, one of its own pages (a popup, its
- * options), or a content script it put in a page. The newest 2000 of each extension are kept.
+ * A line an extension logged since Bark started: in one of its own pages (a popup, its options), a content
+ * script it put in a page, or its service worker, which no engine tells of yet. The newest 2000 of each
+ * extension are kept.
  */
 export const ExtensionLog = Schema.Struct({
 	/** Counts up, so `since` asks for what came after. */

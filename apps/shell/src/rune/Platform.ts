@@ -2,6 +2,7 @@ import type { linkInbox } from "../links.ts"
 import { Context, type Effect, Layer, type Option, type Scope } from "effect"
 import type { BrowserState, WindowTranslucency } from "@bark/protocol"
 import type { MessageBox } from "@bark/engine/desktop"
+import type { MenuBrowser } from "../app-menu.ts"
 import type { PageAdapter } from "../engine/portable/platform.ts"
 import type { NativeEngine } from "../engine/portable/native.ts"
 import type { HostDesktop } from "../engine/portable/desktop.ts"
@@ -62,10 +63,7 @@ export class RunePlatform extends Context.Service<
 			readonly cookieKey?: (root: string) => Layer.Layer<CookieKey>
 		}
 		readonly picture?: (ask: Ask, url: string, side: number) => Effect.Effect<Option.Option<string>>
-		readonly menu?: (
-			browser: { state: () => BrowserState; onChange: (listener: () => void) => () => void },
-			write: Write,
-		) => Effect.Effect<void, never, Scope.Scope>
+		readonly menu?: (browser: MenuBrowser, write: Write) => Effect.Effect<void, never, Scope.Scope>
 		readonly alert?: (box: MessageBox) => string | undefined
 	}
 >()("bark/rune/Platform") {}

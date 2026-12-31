@@ -1289,13 +1289,13 @@ const AppNoDeps = AppDef.make({
 		CompletedMeasureSiteControls: ($, { anchor }) =>
 			anchor === null ? $.model : $.run(send(ShellCommand.cases.OpenSiteControls.make({ anchor }))),
 		// An extension's popup hangs from its button, so the shell is told where the button is.
-		ClickedPinnedExtension: ($, { id }) =>
+		ClickedPinnedExtension: ($, { id, menu }) =>
 			$.run(
 				TesseraCommand.measure(pinnedExtensionButton(id), (rect) =>
-					AppMessage.CompletedMeasurePinnedExtension({ id, anchor: anchorOf(rect) }),
+					AppMessage.CompletedMeasurePinnedExtension({ id, menu, anchor: anchorOf(rect) }),
 				),
 			),
-		CompletedMeasurePinnedExtension: ($, { id, anchor }) =>
+		CompletedMeasurePinnedExtension: ($, { id, menu, anchor }) =>
 			anchor === null || $.model.browser === null
 				? $.model
 				: $.run(
@@ -1303,7 +1303,7 @@ const AppNoDeps = AppDef.make({
 							ShellCommand.cases.ActivateExtension.make({
 								id,
 								profile: $.model.browser.activeProfileId,
-								menu: false,
+								menu,
 								anchor,
 								alignment:
 									$.model.browser.addressBar === "Sidebar" ? "bottom right" : "bottom left",

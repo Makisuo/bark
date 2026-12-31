@@ -62,6 +62,8 @@ export type NativeMenuItem =
 			readonly shortcut: string
 			readonly checked: boolean
 	  }
+	/** Clicks an extension's toolbar button, as in Arc. `icon` is its picture, a PNG in base64. */
+	| { readonly kind: "extension"; readonly id: string; readonly title: string; readonly icon?: string }
 	| { readonly kind: "role"; readonly role: Role; readonly title: string; readonly shortcut: string | null }
 	| { readonly kind: "submenu"; readonly title: string; readonly items: ReadonlyArray<NativeMenuItem> }
 	| { readonly kind: "separator" }
@@ -95,8 +97,14 @@ const tidy = (items: ReadonlyArray<NativeMenuItem>): ReadonlyArray<NativeMenuIte
 	return kept.at(-1)?.kind === "separator" ? kept.slice(0, -1) : kept
 }
 
-/** The app's menus as the menu bar shows them for `state`. Bark's own menu is first. */
-export const appMenuOf = (state: BrowserState): ReadonlyArray<NativeMenu> => {
+/**
+ * The app's menus as the menu bar shows them for `state`. Bark's own menu is first. `iconOf` is an
+ * extension's picture, where the menu shows them.
+ */
+export const appMenuOf = (
+	state: BrowserState,
+	iconOf: (id: string, version: string) => string | undefined = () => undefined,
+): ReadonlyArray<NativeMenu> => {
 	const item = (id: ActionId, title?: string): ReadonlyArray<NativeMenuItem> =>
 		actionSupported(id, state)
 			? [
@@ -132,6 +140,12 @@ export const appMenuOf = (state: BrowserState): ReadonlyArray<NativeMenu> => {
 		shortcut: `⌃${index + 1}`,
 		checked: each.id === state.activeProfileId,
 	}))
+	const extensions = state.extensions
+		.toSorted((a, b) => a.name.localeCompare(b.name))
+		.map(({ id, name, version }): NativeMenuItem => {
+			const icon = iconOf(id, version)
+			return { kind: "extension", id, title: name, ...(icon !== undefined && { icon }) }
+		})
 	const menus: ReadonlyArray<NativeMenu> = [
 		{
 			title: "Bark",
@@ -280,7 +294,10 @@ export const appMenuOf = (state: BrowserState): ReadonlyArray<NativeMenu> => {
 				...item("ClearToday"),
 			],
 		},
-		{ title: "Extensions", items: [...item("AddExtension"), ...item("ManageExtensions")] },
+		{
+			title: "Extensions",
+			items: [...extensions, separator, ...item("AddExtension"), ...item("ManageExtensions")],
+		},
 		{
 			title: "Window",
 			special: "window",
@@ -316,6 +333,7 @@ export const appMenuOf = (state: BrowserState): ReadonlyArray<NativeMenu> => {
 export interface AppMenuRuns {
 	readonly action: (id: ActionId) => void
 	readonly select: (target: "tab" | "profile", index: number) => void
+	readonly extension: (id: string) => void
 	readonly minimize: () => void
 	readonly zoom: () => void
 	readonly quit: () => void
@@ -378,6 +396,9 @@ export const drawnAppMenu = (
 			Match.when({ kind: "action" }, ({ action, title, enabled }) =>
 				MenuItem.Action({ label: title, enabled, run: () => runs.action(action) }),
 			),
+			Match.when({ kind: "extension" }, ({ id, title }) =>
+				MenuItem.Action({ label: title, run: () => runs.extension(id) }),
+			),
 			Match.when({ kind: "select" }, ({ target, index, title, checked }) => {
 				const run = () => runs.select(target, index)
 				// A tab's place is not a choice among several, as the profile on screen is.
@@ -396,18 +417,37 @@ export const drawnAppMenu = (
 	})
 }
 
+/** What the menu bar shows of the browser. */
+export interface MenuBrowser {
+	readonly state: () => BrowserState
+	readonly onChange: (listener: () => void) => () => void
+	/** A PNG of an extension's icon, at least `size` pixels square, of the profile on screen's. */
+	readonly extensionIcon: (id: string, size: number) => Uint8Array | undefined
+}
+
+/** An extension's icon in the menu bar is 16 points, drawn from one twice that in pixels. */
+const EXTENSION_ICON_PIXELS = 32
+
 /**
  * Keeps the menu bar as the browser is: `write` sends the native process a line. It is sent once now, and
  * again only when what it shows changed.
  */
-export const installAppMenu = (
-	browser: { state: () => BrowserState; onChange: (listener: () => void) => () => void },
-	write: (line: string) => void,
-) =>
+export const installAppMenu = (browser: MenuBrowser, write: (line: string) => void) =>
 	Effect.gen(function* () {
 		let shown = ""
+		/** The pictures of the extensions in the menu, by id and version, read from disk once each. */
+		let pictures: ReadonlyMap<string, string | undefined> = new Map()
 		const send = () => {
-			const menus = JSON.stringify(appMenuOf(browser.state()))
+			const kept = new Map<string, string | undefined>()
+			const iconOf = (id: string, version: string) => {
+				const key = `${id}@${version}`
+				const png = pictures.has(key) ? undefined : browser.extensionIcon(id, EXTENSION_ICON_PIXELS)
+				const picture = pictures.get(key) ?? (png && Buffer.from(png).toString("base64"))
+				kept.set(key, picture)
+				return picture
+			}
+			const menus = JSON.stringify(appMenuOf(browser.state(), iconOf))
+			pictures = kept
 			if (menus === shown) return
 			shown = menus
 			write(`{"op":"appMenu","id":0,"menus":${menus}}`)

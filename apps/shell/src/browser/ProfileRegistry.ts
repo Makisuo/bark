@@ -42,7 +42,7 @@ import {
 	type SavedProfile,
 } from "../browser-model.ts"
 import { makeModHost, savedMods, type SavedMod } from "../mods.ts"
-import { decodeDecisions, decisionsReadable } from "../permissions.ts"
+import { decodeDecisions, decisionsReadable, notificationSites } from "../permissions.ts"
 import { makeFaviconMemory } from "../favicon-memory.ts"
 import { savedProfilesOf } from "../private.ts"
 import { encodeSavedProfiles, profileDir, type ProfileMeta } from "../profiles.ts"
@@ -548,6 +548,8 @@ export class ProfileRegistry extends Context.Service<ProfileRegistry>()("bark/br
 				adding: null,
 			}
 
+			if (saved.decisions.length > 0)
+				profileSession.setNotificationSites?.(notificationSites(saved.decisions))
 			yield* hooks.registerTabPersistence(owner).pipe(Scope.provide(scope))
 			if (engine.capabilities.extensions)
 				yield* Stream.runForEach(profileSession.extensions.popups, (popup) =>

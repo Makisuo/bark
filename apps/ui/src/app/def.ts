@@ -34,8 +34,9 @@ export const AppMessage = UiSchema.TaggedEnum({
 	CompletedWaitAfterCopy: {},
 	ClickedSiteControls: {},
 	CompletedMeasureSiteControls: { anchor: Schema.NullOr(Rect) },
-	ClickedPinnedExtension: { id: Schema.String },
-	CompletedMeasurePinnedExtension: { id: Schema.String, anchor: Schema.NullOr(Rect) },
+	/** `menu` is a right click, which asks for the button's menu. */
+	ClickedPinnedExtension: { id: Schema.String, menu: Schema.Boolean },
+	CompletedMeasurePinnedExtension: { id: Schema.String, menu: Schema.Boolean, anchor: Schema.NullOr(Rect) },
 	ClickedTab: { id: TabId },
 	ClickedSharedFavorite: { id: TabId },
 	StartedDraggingSharedFavorite: { id: TabId },

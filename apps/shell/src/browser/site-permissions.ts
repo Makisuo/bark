@@ -19,6 +19,7 @@ import {
 	appNameOf,
 	appSchemeOf,
 	type Decision,
+	notificationSites,
 	originOf,
 	undecided,
 	verdictFor,
@@ -153,7 +154,11 @@ export const makeSitePermissions = (options: SitePermissionsOptions) => {
 	}
 
 	const save = (next: ReadonlyArray<Decision>, owner = options.profile()) => {
+		const told = JSON.stringify(notificationSites(owner.decisions))
 		owner.decisions = next
+		// Said before the site has its answer, which it may show a notification on at once.
+		const sites = notificationSites(next)
+		if (JSON.stringify(sites) !== told) owner.session.setNotificationSites?.(sites)
 		// The Private profile's last only as long as it does.
 		if (!owner.private) options.save(owner, next)
 		// A request waiting on what was just decided has its answer.

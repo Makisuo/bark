@@ -151,6 +151,12 @@ export class WindowChrome extends Context.Service<WindowChrome>()("bark/browser/
 			return picture === null ? undefined : icons.url(picture)
 		}
 
+		/** What the extension drew its button as over the tab on screen, its picture as the UI's URL for it. */
+		const extensionFace = (extensions: Session["extensions"], id: string) => {
+			const face = extensions.buttonFace(id)
+			return face?.icon === undefined ? face : { ...face, icon: icons.url(face.icon) }
+		}
+
 		/** What each tab last looked like, which it shows while it wakes (`snapshots.ts`). */
 		const snapshots = makeSnapshots()
 		uiHost.serveUi(SNAPSHOT_SCHEME, (request) => {
@@ -341,6 +347,7 @@ export class WindowChrome extends Context.Service<WindowChrome>()("bark/browser/
 			icons,
 			iconUrl,
 			extensionIcon,
+			extensionFace,
 			snapshots,
 			tints,
 			toasts,

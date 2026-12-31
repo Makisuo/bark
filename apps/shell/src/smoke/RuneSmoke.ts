@@ -27,6 +27,7 @@ import {
 	checkFileUpload,
 	checkLeavePage,
 	checkPermissionPrompts,
+	checkScreenSharing,
 	checkPrint,
 } from "../engine/trial/features.ts"
 import { POPUP_CHECK_EXTENSION } from "../engine/trial/extension-fixture.ts"
@@ -678,6 +679,7 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 			yield* until(() => browser.activeTabId() === id && browser.state().tabs.length === tabs)
 			yield* part("checkDevices", checkDevices(page.url()))
 			yield* until(() => browser.activeTabId() === id && browser.state().tabs.length === tabs)
+			yield* part("checkScreenSharing", checkScreenSharing(page))
 			if (browser.state().engineTrial?.sameWindow === true) {
 				yield* part("checkWidevineHandoff", checkWidevineHandoff(page.url()))
 				yield* until(() => browser.activeTabId() === id && browser.state().tabs.length === tabs)
@@ -1282,6 +1284,7 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 				OverlayBlur: () => {},
 				SelectAt: () => {},
 				MenuAction: () => {},
+				ExtensionButton: () => {},
 				Link: () => {},
 				Motion: () => {},
 				Appearance: () => {},

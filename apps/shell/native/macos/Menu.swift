@@ -12,6 +12,7 @@ import BarkHost
 private enum Picked {
   case action(String)
   case select(String, Int)
+  case button(String)
 }
 
 private final class Choice: NSObject {
@@ -167,9 +168,23 @@ public final class AppMenu: NSObject, NSMenuItemValidation {
         let entry = chosen(title, .select(target, index), item)
         entry.state = item["checked"] as? Bool == true ? .on : .off
         menu.addItem(entry)
+      case "extension":
+        guard let id = item["id"] as? String else { continue }
+        let entry = chosen(title, .button(id), item)
+        entry.image = picture(item["icon"] as? String)
+        menu.addItem(entry)
       default: break
       }
     }
+  }
+
+  /// An extension's icon at a menu's size, from its PNG in base64.
+  private func picture(_ png: String?) -> NSImage? {
+    guard let png, let data = Data(base64Encoded: png), let image = NSImage(data: data) else {
+      return nil
+    }
+    image.size = NSSize(width: 16, height: 16)
+    return image
   }
 
   private func chosen(_ title: String, _ picked: Picked, _ item: Object) -> NSMenuItem {
@@ -201,6 +216,7 @@ public final class AppMenu: NSObject, NSMenuItemValidation {
     case .action(let action): writeLine("app-action \(action)")
     case .select(let target, let index):
       writeLine("select-at \(target) \(index)")
+    case .button(let id): writeLine("extension-button \(id)")
     }
   }
 }

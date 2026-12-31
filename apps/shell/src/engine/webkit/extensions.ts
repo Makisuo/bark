@@ -106,6 +106,7 @@ export const webKitExtensions = (host: ExtensionsContext): ExtensionRuntime => {
 		accepts: (id) => supported.has(id),
 		reconcile,
 		support: (id) => status.get(id) ?? "Unavailable",
+		busy: (id) => open?.id === id,
 		badge: (id) => (status.get(id) === "Available" ? badges.get(id) : undefined),
 		changes: changes.stream,
 		popups: popups.stream,

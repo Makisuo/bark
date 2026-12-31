@@ -170,6 +170,13 @@ export const Extension = Schema.Struct({
 	badge: Schema.optionalKey(Schema.Struct({ text: Schema.String, color: Schema.String })),
 	/** Its button's picture, as a `data:` URL, when its manifest names a PNG of one. */
 	icon: Schema.optionalKey(Schema.String),
+	/**
+	 * What it drew its button as over the tab on screen (`action.setIcon`, `action.setTitle`), in place of
+	 * `icon` and `name`; only its toolbar button shows it.
+	 */
+	face: Schema.optionalKey(
+		Schema.Struct({ icon: Schema.optionalKey(Schema.String), title: Schema.optionalKey(Schema.String) }),
+	),
 	/** The keys its manifest asks for its button (`_execute_action`), as `⇧⌘X`; `extensionShortcuts` says who has them. */
 	shortcut: Schema.optionalKey(Schema.String),
 })

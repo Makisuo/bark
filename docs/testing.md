@@ -93,8 +93,10 @@ ask of a browser that people often find broken, and Bark's trial did not check y
 - `checkFileUpload` chooses a file for an `<input type=file>` as agent control does
   (`DOM.setFileInputFiles`). The page reads it and uploads it to the check site in a form.
 - `checkPermissionPrompts` has a page ask for the camera and refuses it in Bark's prompt. The page must hear
-  `NotAllowedError`. It also checks that `Notification.requestPermission` answers denied without asking
-  anything.
+  `NotAllowedError`. Chromium's page then asks to show notifications, is allowed, and must follow the site
+  controls as they block it and ask again; WebKit's must be answered denied without asking anything.
+- `checkScreenSharing` has a Chromium page ask to share the screen, which must wait on Chrome's picker, and
+  loads the page again under it. It runs on CI alone: macOS may ask the person at the Mac about the picker.
 - `checkLeavePage` closes a tab whose page asks before it is left (`beforeunload`). The page's handler must
   run. Chromium's page asks "Leave this site?", which a smoke run's stand-in desktop answers Stay: the tab
   must outlast the close's deadline, then close once the page no longer asks. A WebKit tab must close.
@@ -119,7 +121,9 @@ Every `gap:` row is one. These are the ones the new checks met, left for the cha
 - **WebKit's `beforeunload`.** WebKit has no public delegate for it, so a WebKit tab closes without asking
   and the page's handler never runs. `checkLeavePage` still requires the tab to close, and says the rest
   wasn't checked.
-- **Notifications** are refused without asking, in both engines.
+- **Notifications** are refused without asking in WebKit. In Chromium no check shows one, since the person's
+  own Mac would show it.
+- **What is shared of the screen**: choosing in Chrome's picker needs a person.
 
 ## Scenario invariants
 

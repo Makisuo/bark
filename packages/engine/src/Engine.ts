@@ -759,6 +759,8 @@ export interface ExtensionInstallRequest {
 	readonly name: string
 	/** BOUNDARY: its `manifest.json` as the store or its file gave it, for `installWarnings` to decode. */
 	readonly manifest: unknown
+	/** For an update of one installed: what it could not do before, of `installWarnings`. */
+	readonly added?: ReadonlyArray<string>
 }
 
 /** A package approved and installed by Bark. Its directory is read-only to secondary engines. */
@@ -786,6 +788,14 @@ export interface ExtensionBadge {
 	readonly color: string
 }
 
+/** What an extension drew its button as over a tab, in place of what its manifest says. */
+export interface ExtensionFace {
+	/** The picture it set (`action.setIcon`), as a `data:` URL of a PNG. */
+	readonly icon?: string
+	/** What its button says it is (`action.setTitle`, or its manifest's). */
+	readonly title?: string
+}
+
 /** A session's extensions, and how its tabs are told to them. */
 export interface ExtensionAction {
 	readonly id: string
@@ -809,6 +819,12 @@ export interface ExtensionRuntime extends Pick<
 	| "menuItems"
 > {
 	readonly provider?: Extensions["provider"]
+	/** On an engine that can say what an extension's button looks like now. */
+	readonly buttonFace?: Extensions["buttonFace"]
+	/** On an engine whose extensions' own pages open in a tab. */
+	readonly optionsPage?: Extensions["optionsPage"]
+	/** On an engine that hears what its extensions log. */
+	readonly logs?: Extensions["logs"]
 	/** The runtime accepts read-only packages borrowed from another profile. */
 	readonly borrowed?: boolean
 	readonly accepts?: (id: string) => boolean
@@ -816,6 +832,10 @@ export interface ExtensionRuntime extends Pick<
 	readonly disabled?: Effect.Effect<ReadonlyArray<string>>
 	readonly reconcile: (packages: ReadonlyArray<ExtensionPackage>, removed?: string) => Effect.Effect<void>
 	readonly support: (id: string) => ExtensionSupport
+	/** Whether it runs this very package, where it can run another version; else `support` says. */
+	readonly runs?: (each: ExtensionPackage) => boolean
+	/** Whether an update of the extension would take something from the person now: its popup or side panel is open. */
+	readonly busy?: (id: string) => boolean
 	readonly retire: () => void
 }
 
@@ -838,6 +858,13 @@ export interface Extensions {
 	 * engine cannot say. A change comes with `changes`.
 	 */
 	readonly badge: (id: string) => ExtensionBadge | undefined
+	/**
+	 * What it drew its button as over the selected tab; none when it looks as its manifest says, or the
+	 * engine cannot say. A change comes with `changes`.
+	 */
+	readonly buttonFace: (id: string) => ExtensionFace | undefined
+	/** The address of its options page, which a tab can open; none when it has none. */
+	readonly optionsPage: (id: string) => string | undefined
 	readonly has: (id: string) => boolean
 	/** Its icon as a PNG of at least `size` pixels square, for a menu; none when it has none. */
 	readonly icon: (id: string, size: number) => Uint8Array | undefined
@@ -982,6 +1009,18 @@ interface SessionServices {
 	 * `context` is under the pointer.
 	 */
 	readonly setPageMenu: Option.Option<(menu: PageMenu) => void>
+	/**
+	 * On an engine that shows its sites' notifications: the sites that may show them and those that may not,
+	 * in place of what was said before. The engine needs them beside its questions, since a site shows a
+	 * notification without asking again.
+	 */
+	readonly setNotificationSites?: (sites: NotificationSites) => void
+}
+
+/** Whose notifications a profile shows, and whose it does not, by origin; any other site has yet to ask. */
+export interface NotificationSites {
+	readonly allowed: ReadonlyArray<string>
+	readonly blocked: ReadonlyArray<string>
 }
 
 /** A complete snapshot and a batch upsert. Expired values remove keys.

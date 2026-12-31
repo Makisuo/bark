@@ -165,6 +165,7 @@ const bindActions = Effect.fn("Browser.bindActions")(function* (
 					action: (id) => runUserAction(id, "Menu", true),
 					select: (target, index) =>
 						target === "profile" ? selectProfileAt(index) : selectTabAt(index),
+					extension: openExtension,
 					minimize: window.minimize,
 					zoom: window.toggleMaximized,
 					quit,

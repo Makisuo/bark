@@ -170,8 +170,9 @@ export const checkPrint = Effect.fn("Trial.checkPrint")(function* (
  * reaches the page as one (`NotAllowedError`). The smoke build says why it wants the camera as Bark.app
  * does (`apps/ui/native/rune/Info.plist`), and runs as its own app (`OwnApp.swift`), so the prompt is
  * Bark's to show. A Mac with no camera refuses before anything asks, as Chrome and Safari do, and that is
- * said. `Notification.requestPermission` answers denied, and asks
- * nothing: Bark shows no site's notifications yet (`tests/page-features.tsv`).
+ * said. Then notifications: Chromium's page is asked about in the same prompt, and what is decided in the
+ * site controls after reaches it at once; WebKit's is refused and asks nothing, as Bark shows none of its
+ * notifications (`tests/page-features.tsv`). None is shown here: it would be the person's own Mac that shows it.
  */
 export const checkPermissionPrompts = Effect.fn("Trial.checkPermissionPrompts")(function* (page: Page) {
 	const browser = yield* Browser
@@ -219,6 +220,7 @@ export const checkPermissionPrompts = Effect.fn("Trial.checkPermissionPrompts")(
 		)
 	yield* page.run("delete window.barkCheckMedia;true")
 
+	if (heading === "Chromium") return yield* askToNotify(page)
 	const answer = yield* settled(
 		page,
 		`typeof Notification==="undefined"?"absent":Notification.requestPermission()`,
@@ -229,13 +231,67 @@ export const checkPermissionPrompts = Effect.fn("Trial.checkPermissionPrompts")(
 			Effect.sync(() => console.error("Notification.requestPermission never answered")),
 		),
 	)
-	// Chromium's page is refused (`on_show_permission_prompt`); WebKit's is refused, or has no Notification.
-	const refused = heading === "Chromium" ? ["denied"] : ["denied", "absent"]
-	if (!refused.includes(String(answer)) || browser.state().prompt !== null)
+	// It is refused, or has no Notification.
+	if (!["denied", "absent"].includes(String(answer)) || browser.state().prompt !== null)
 		return yield* Effect.die(
 			`Notifications answered ${String(answer)} with ${JSON.stringify(browser.state().prompt)}`,
 		)
 	console.log("Notification.requestPermission answered", answer, "and asked nothing")
+})
+
+const askToNotify = Effect.fnUntraced(function* (page: Page) {
+	const browser = yield* Browser
+	yield* page.run(
+		`(()=>{window.barkCheckNotify=null;Notification.requestPermission().then((said)=>{window.barkCheckNotify=said});return true})()`,
+		true,
+	)
+	const asked = () => browser.state().prompt?.permissions.includes("Notifications") === true
+	yield* until("the notifications' prompt", asked)
+	const prompt = browser.state().prompt
+	if (prompt === null) return yield* Effect.die("The notifications' prompt went before it was answered")
+	browser.run(ShellCommand.cases.AnswerPermissionPrompt.make({ id: prompt.id, answer: "Allow" }))
+	yield* inPage(
+		"the page to hear it may show notifications",
+		page,
+		`window.barkCheckNotify==="granted"&&Notification.permission==="granted"`,
+	)
+	const set = (setting: "Ask" | "Block") =>
+		browser.run(ShellCommand.cases.SetSitePermission.make({ permission: "Notifications", setting }))
+	set("Block")
+	yield* inPage("the page to be blocked", page, `Notification.permission==="denied"`)
+	set("Ask")
+	yield* inPage("the page to have to ask again", page, `Notification.permission==="default"`)
+	yield* page.run("delete window.barkCheckNotify;true")
+	console.log(
+		"A page asking to show notifications was asked about, and followed the site controls from then on",
+	)
+})
+
+/** How long Chrome's picker is given to refuse the page, or take the browser down, before it counts as open. */
+const PICKER_MS = 3_000
+
+/**
+ * `getDisplayMedia` opens Chrome's own picker of screens, windows and tabs, which waits for the person: the
+ * page hears nothing until then, and the page going takes the picker with it. Only on CI: the picker lists
+ * the windows, for which macOS may ask the person at the Mac to let Bark record the screen.
+ */
+export const checkScreenSharing = Effect.fn("Trial.checkScreenSharing")(function* (page: Page) {
+	if (!process.env.CI)
+		return console.log("Screen sharing was not checked: macOS may ask the person here about it")
+	yield* page.run(
+		`(()=>{window.barkCheckScreen="waiting";navigator.mediaDevices.getDisplayMedia({video:true}).then((s)=>{s.getTracks().forEach((t)=>t.stop());window.barkCheckScreen="shared"},(e)=>{window.barkCheckScreen=e.name+": "+e.message});return true})()`,
+		true,
+	)
+	yield* Effect.sleep(PICKER_MS)
+	const heard = yield* page.run("window.barkCheckScreen")
+	if (heard !== "waiting") return yield* Effect.die(`Asking to share the screen gave ${String(heard)}`)
+	page.reload()
+	yield* inPage(
+		"the page to load again under the picker",
+		page,
+		`window.barkCheckScreen===undefined&&document.readyState==="complete"`,
+	)
+	console.log("A page asking to share the screen was left to Chrome's picker, which went with the page")
 })
 
 /**

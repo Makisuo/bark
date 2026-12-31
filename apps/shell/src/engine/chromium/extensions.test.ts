@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
-import { type ExtensionPackage, type Page, SidePanelRequest } from "@bark/engine"
-import { Effect, Fiber, Stream } from "effect"
+import { type ExtensionPackage, type Page, SidePanelRequest, type View } from "@bark/engine"
+import { Effect, Fiber, Option, Stream } from "effect"
 import { afterEach, describe, expect, it } from "vitest"
 import type { ExtensionsRequest } from "../portable/transport.ts"
 import { extensionPackages } from "../../content/extension-packages.ts"
@@ -47,6 +47,8 @@ interface Clicked {
 interface Shown {
 	readonly badge: string
 	readonly badgeColor: string
+	readonly title?: string
+	readonly icon?: Readonly<Record<string, string>>
 }
 
 /**
@@ -287,6 +289,27 @@ describe("chromiumExtensions with Bark's build of Chromium", () => {
 		])
 	})
 
+	it("is busy with an extension while its side panel is open, so no update takes the panel away", () => {
+		let closed = false
+		const page = {
+			isDestroyed: () => closed,
+			loadAndWait: () => Effect.void,
+			run: () => Effect.succeed(true),
+		}
+		const runtime = chromiumExtensions({
+			...hostOf(folder(), fakeChrome()),
+			// SAFETY: a side panel's view is asked for its page alone, and the page for these three.
+			createView: () => ({ page }) as unknown as View,
+		})
+		const panel = Option.getOrThrow(runtime.sidePanelView)
+		expect(runtime.busy?.(ublock)).toBe(false)
+		panel(`chrome-extension://${ublock}/panel.html`)
+		expect(runtime.busy?.(ublock)).toBe(true)
+		expect(runtime.busy?.(extensionIdOf("other"))).toBe(false)
+		closed = true
+		expect(runtime.busy?.(ublock)).toBe(false)
+	})
+
 	it("fails a side panel click whose manifest names no page", async () => {
 		const root = folder()
 		const chrome = fakeChrome(() => ({ sidePanel: true }))
@@ -323,6 +346,57 @@ describe("chromiumExtensions with Bark's build of Chromium", () => {
 		extensions.tabSelected(tab(8))
 		await settled()
 		expect(extensions.badge?.(ublock)).toBeUndefined()
+	})
+
+	it("reads the icon and the words an extension gave its button, sharpest icon first", async () => {
+		const root = folder()
+		let shown: Shown = {
+			badge: "",
+			badgeColor: "",
+			title: "On",
+			icon: { "1": "data:1x", "2": "data:2x" },
+		}
+		const chrome = fakeChrome(
+			() => null,
+			(_extension, page) => (page === 7 ? shown : { badge: "", badgeColor: "", title: "" }),
+		)
+		unpacked(join(root, "Extensions"), ublock, { name: "uBlock Origin Lite", version: "1" })
+		const { extensions, ready, settled } = trackedExtensions(hostOf(root, chrome))
+		await Effect.runPromise(ready)
+		let changes = 0
+		const hearing = Effect.runFork(
+			Stream.runForEach(extensions.changes, () => Effect.sync(() => changes++)),
+		)
+		extensions.tabSelected(tab(7))
+		await settled()
+		expect(extensions.buttonFace?.(ublock)).toEqual({ icon: "data:2x", title: "On" })
+		shown = { ...shown, title: "Off", icon: { "1": "data:off" } }
+		for (const watch of chrome.watchers) watch(ublock, 7)
+		await settled()
+		expect(extensions.buttonFace?.(ublock)).toEqual({ icon: "data:off", title: "Off" })
+		// A tab it set nothing for has the button as its manifest draws it.
+		extensions.tabSelected(tab(8))
+		await settled()
+		expect(extensions.buttonFace?.(ublock)).toBeUndefined()
+		await Effect.runPromise(Fiber.interrupt(hearing))
+	})
+
+	it("gives the address of an extension's options page, whichever way its manifest names it", async () => {
+		const root = folder()
+		const path = unpacked(join(root, "Extensions"), ublock, { name: "uBlock Origin Lite", version: "1" })
+		const chrome = fakeChrome()
+		const { extensions, ready } = trackedExtensions(hostOf(root, chrome))
+		await Effect.runPromise(ready)
+		expect(extensions.optionsPage?.(ublock)).toBeUndefined()
+		const write = (options: Readonly<Record<string, unknown>>) =>
+			writeFileSync(
+				join(path, "manifest.json"),
+				JSON.stringify({ name: "u", version: "1", ...options }),
+			)
+		write({ options_ui: { page: "/options.html" } })
+		expect(extensions.optionsPage?.(ublock)).toBe(`chrome-extension://${ublock}/options.html`)
+		write({ options_page: "old.html" })
+		expect(extensions.optionsPage?.(ublock)).toBe(`chrome-extension://${ublock}/old.html`)
 	})
 })
 
