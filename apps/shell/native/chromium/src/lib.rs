@@ -1012,6 +1012,14 @@ mod tests {
     }
 
     #[test]
+    fn an_http_page_is_warned_of_on_a_page_not_in_a_dialog() {
+        // Chromium 160 CHECKs that a tab's dialog has its browser window's widget to be a child of
+        // (`tab_dialog_manager.cc`), and Bark's window has none: loading a page the HTTPS-First dialog
+        // warned of ended Bark, at every start while the tab was the one shown.
+        assert!(DISABLED_FEATURES.contains(&"HttpsFirstDialogUi"));
+    }
+
+    #[test]
     fn tabs_freeze_only_when_asked_in_a_cef_that_can_keep_them_awake() {
         for asked in [None, Some(""), Some("0"), Some("true")] {
             assert_eq!(Freezing::asked(asked, true), Freezing::Off, "{asked:?}");
