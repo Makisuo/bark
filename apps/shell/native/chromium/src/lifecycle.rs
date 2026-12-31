@@ -227,10 +227,14 @@ pub(crate) const ASKED_EXCEPTIONS: &[&str] = &[
     "profile.content_settings.exceptions.permission_autoblocking_data",
 ];
 
-/// What Chromium keeps of the location answers, cleared only at startup: a page watching the location stops
-/// when its grant goes, so an Allow is kept for as long as Bark runs, and a change in the site controls
-/// reaches Chromium at the next start.
-pub(crate) const STARTUP_EXCEPTIONS: &[&str] = &["profile.content_settings.exceptions.geolocation"];
+/// What Chromium keeps of the location and notification answers, cleared only at startup: a page watching the
+/// location stops when its grant goes, so an Allow is kept for as long as Bark runs, and a change in the site
+/// controls reaches Chromium at the next start. A site shows a notification without asking, so its Allow is
+/// kept too, and Bark's own decisions are given to Chromium in place of those cleared (`notices.rs`).
+pub(crate) const STARTUP_EXCEPTIONS: &[&str] = &[
+    "profile.content_settings.exceptions.geolocation",
+    "profile.content_settings.exceptions.notifications",
+];
 
 /// Clears what Chromium kept of the answers in `ASKED_EXCEPTIONS`, so it asks Bark again next time.
 pub(crate) fn forget_chromium_answers(context: &RequestContext) {

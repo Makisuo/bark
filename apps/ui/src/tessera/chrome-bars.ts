@@ -148,11 +148,14 @@ export const PinnedExtensionTrigger = extension({
 	name: "bark.pinnedExtensionTrigger",
 	props: Schema.Struct({
 		name: Schema.String,
+		/** What the extension says its button is, in place of its name. */
+		title: Schema.optional(Schema.String),
 		icon: Schema.optional(Schema.String),
 		badge: Schema.optional(Schema.Struct({ text: Schema.String, color: Schema.String })),
 	}),
 	events: {
 		press: Empty,
+		contextMenu: PointPayload,
 	},
 	platforms: ["web"],
 })
@@ -654,7 +657,14 @@ export const chromeBarExtensions: ReadonlyArray<readonly [string, Drawn]> = [
 				let iconEl: typeof node | undefined
 				let badgeEl: typeof node | undefined
 				let lastKey = ""
-				kit.on(node, { click: (_p, on) => fire("press", {}, on) })
+				kit.on(
+					node,
+					{
+						click: (_p, on) => fire("press", {}, on),
+						contextmenu: (p, on) => fire("contextMenu", pointOf(p), on),
+					},
+					{ contextmenu: { preventDefault: true } },
+				)
 				return {
 					node,
 					focus: node,
@@ -667,7 +677,7 @@ export const chromeBarExtensions: ReadonlyArray<readonly [string, Drawn]> = [
 							"aria-label",
 							v.badge === undefined ? v.name : `${v.name}, ${v.badge.text}`,
 						)
-						kit.attr(node, "title", v.name)
+						kit.attr(node, "title", v.title ?? v.name)
 						const key = `${v.icon ?? ""}|${v.badge?.text ?? ""}|${v.badge?.color ?? ""}`
 						if (key === lastKey) return
 						lastKey = key

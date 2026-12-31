@@ -367,12 +367,70 @@ wrap_display_handler! {
             }
         }
 
+        // What an extension logs, for `bark extension-logs`: in its own page, or in a content script it put in
+        // another. A page's own console is its developer tools' alone.
+        fn on_console_message(
+            &self,
+            browser: Option<&mut Browser>,
+            level: LogSeverity,
+            message: Option<&CefString>,
+            source: Option<&CefString>,
+            line: ::std::os::raw::c_int,
+        ) -> ::std::os::raw::c_int {
+            let source = source.map(text).unwrap_or_default();
+            let Some(extension) = extension_of(&source) else { return 0 };
+            let at = browser
+                .as_ref()
+                .and_then(|browser| browser.main_frame())
+                .map(|frame| CefString::from(&frame.url()).to_string())
+                .unwrap_or_default();
+            let profile = page_of(browser)
+                .and_then(|id| with(|state| state.pages.get(&id).map(|page| page.profile.clone())).flatten());
+            let Some(profile) = profile else { return 0 };
+            let own = extension_of(&at) == Some(extension);
+            // One more than the shell keeps (`MESSAGE_CHARS`), so it sees that the rest was cut.
+            let message: String = message.map(text).unwrap_or_default().chars().take(4_001).collect();
+            emit(
+                "ExtensionLog",
+                0,
+                json!({
+                    "profile": profile,
+                    "extension": extension,
+                    "level": log_level(level),
+                    "context": if own { "page" } else { "content-script" },
+                    "source": source,
+                    "line": line,
+                    "message": message,
+                }),
+            );
+            0
+        }
+
         // An element shown full screen (a video's button, `requestFullscreen`): the shell fills the window
         // with the page, and puts it back once the page leaves full screen (`FullScreen` in `view.ts`).
         fn on_fullscreen_mode_change(&self, browser: Option<&mut Browser>, fullscreen: ::std::os::raw::c_int) {
             let Some(id) = shown_page(browser) else { return };
             emit("FullScreen", id, json!({ "value": fullscreen == 1 }));
         }
+    }
+}
+
+/// The extension whose script or page `url` is.
+pub(crate) fn extension_of(url: &str) -> Option<&str> {
+    let (id, _) = url.strip_prefix("chrome-extension://")?.split_once('/')?;
+    (id.len() == 32 && id.bytes().all(|byte| (b'a'..=b'p').contains(&byte))).then_some(id)
+}
+
+/// A console message's level, as `bark extension-logs` names it.
+fn log_level(level: LogSeverity) -> &'static str {
+    if level == LogSeverity::VERBOSE {
+        "debug"
+    } else if level == LogSeverity::WARNING {
+        "warning"
+    } else if level == LogSeverity::ERROR || level == LogSeverity::FATAL {
+        "error"
+    } else {
+        "info"
     }
 }
 
@@ -925,6 +983,7 @@ wrap_request_context_handler! {
         fn on_request_context_initialized(&self, request_context: Option<&mut RequestContext>) {
             if let Some(context) = request_context {
                 set_profile_prefs(context, "a profile");
+                notices::opened(context, &self.profile);
             }
         }
 
@@ -1143,6 +1202,47 @@ wrap_request_handler! {
             );
             1
         }
+
+        // Unanswered, Chrome opens a chooser hung from a window of its own, which Bark's is not.
+        fn on_select_client_certificate(
+            &self,
+            browser: Option<&mut Browser>,
+            _is_proxy: ::std::os::raw::c_int,
+            host: Option<&CefString>,
+            port: ::std::os::raw::c_int,
+            certificates: Option<&[Option<X509Certificate>]>,
+            callback: Option<&mut SelectClientCertificateCallback>,
+        ) -> ::std::os::raw::c_int {
+            let Some(callback) = callback else { return 0 };
+            let offered: Vec<X509Certificate> =
+                certificates.unwrap_or_default().iter().flatten().cloned().collect();
+            let Some(id) = popups::asker_of(browser).filter(|_| !offered.is_empty()) else {
+                callback.select(None);
+                return 1;
+            };
+            let name = |principal: Option<X509CertPrincipal>| {
+                principal
+                    .map(|each| CefString::from(&each.display_name()).to_string())
+                    .unwrap_or_default()
+            };
+            let shown: Vec<Value> = offered
+                .iter()
+                .map(|each| json!({ "subject": name(each.subject()), "issuer": name(each.issuer()) }))
+                .collect();
+            let host = host.map(text).unwrap_or_default();
+            let url = if port == 443 {
+                format!("https://{host}")
+            } else {
+                format!("https://{host}:{port}")
+            };
+            ask(
+                "ClientCertificate",
+                id,
+                Question::ClientCertificate(callback.clone(), offered),
+                json!({ "url": url, "certificates": shown }),
+            );
+            1
+        }
     }
 }
 
@@ -1167,7 +1267,14 @@ wrap_permission_handler! {
             use sys::cef_media_access_permission_types_t as M;
             let audio = M::CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE as u32;
             let video = M::CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE as u32;
-            // The screen, or what it plays, is never given.
+            let screen = M::CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE as u32
+                | M::CEF_MEDIA_PERMISSION_DESKTOP_AUDIO_CAPTURE as u32;
+            // The screen, a window or a tab (`getDisplayMedia`) is Chrome's to ask about, in its own picker,
+            // where the person chooses which: allowed here, the page would be given one unasked. A request
+            // for this tab alone names nothing.
+            if requested_permissions & !screen == 0 {
+                return 0;
+            }
             let asked = permissions_of(&[
                 (requested_permissions & video != 0, "Camera"),
                 (requested_permissions & audio != 0, "Microphone"),
@@ -1218,24 +1325,36 @@ wrap_permission_handler! {
             let network = P::CEF_PERMISSION_TYPE_LOOPBACK_NETWORK as u32
                 | P::CEF_PERMISSION_TYPE_LOCAL_NETWORK as u32
                 | P::CEF_PERMISSION_TYPE_LOCAL_NETWORK_ACCESS_DEPRECATED as u32;
-            // Anything else a site asks of Chromium (notifications, the clipboard, MIDI) is refused.
+            let notifications = P::CEF_PERMISSION_TYPE_NOTIFICATIONS as u32;
+            // Anything else a site asks of Chromium (the clipboard, MIDI) is refused.
             let asked = permissions_of(&[
                 (requested_permissions & camera != 0, "Camera"),
                 (requested_permissions & microphone != 0, "Microphone"),
                 (requested_permissions & location != 0, "Location"),
+                (requested_permissions & notifications != 0, "Notifications"),
                 (requested_permissions & network != 0, "LocalNetwork"),
             ]);
-            let Some(permissions) = asked
-                .filter(|_| requested_permissions & !(camera | microphone | location | network) == 0)
+            let known = camera | microphone | location | notifications | network;
+            let Some(permissions) = asked.filter(|_| requested_permissions & !known == 0)
             else {
                 callback.cont(PermissionRequestResult::DENY);
                 return 1;
             };
             let source = requesting_origin.map(text).and_then(|url| origin_of(&url)).unwrap_or_default();
+            // A site shows them without asking again, so what it was answered is settled with Chromium.
+            let profile = with(|state| state.pages.get(&id).map(|page| page.profile.clone())).flatten();
+            let notifies = profile
+                .filter(|_| requested_permissions & notifications != 0)
+                .map(|profile| (profile, source.clone()));
             ask(
                 "Permission",
                 id,
-                Question::Prompt(callback.clone(), prompt_id, context),
+                Question::Prompt(Prompt {
+                    callback: callback.clone(),
+                    id: prompt_id,
+                    context,
+                    notifies,
+                }),
                 json!({
                     "permissions": permissions,
                     "mainFrame": own_origin(id, &source),
@@ -1255,7 +1374,7 @@ wrap_permission_handler! {
             // with it, and an answer that comes after settles nothing.
             let gone = with(|state| {
                 let serial = state.questions.iter().find_map(|(serial, (_, question))| {
-                    matches!(question, Question::Prompt(_, id, _) if *id == prompt_id).then_some(*serial)
+                    matches!(question, Question::Prompt(prompt) if prompt.id == prompt_id).then_some(*serial)
                 })?;
                 state.questions.remove(&serial)
             })

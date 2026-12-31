@@ -159,7 +159,12 @@ stock CEF everything above runs as before.
   the tab (`activeTab`), and told of the click (`action.onClicked`) or its popup, as `action.setPopup`
   last set it, opens in Bark's popup view. A button that asks for its side panel says Bark has none.
 - **Badges.** What a button shows over the selected tab (`action.setBadgeText` and its colour) is read
-  from Chrome as the tab changes and as the extension changes it, and drawn on its button.
+  from Chrome as the tab changes and as the extension changes it, and drawn on its button. So are the icon
+  and the words it set there (`action.setIcon`, `action.setTitle`).
+- **The button's own menu.** A right-click on a button opens Bark's menu for the extension
+  ([`extension-menu.ts`](../apps/shell/src/extension-menu.ts)): its store page, its options, Pin or
+  Unpin, Manage Extensions… and Remove from Bark…. What the extension itself adds to that menu
+  (`contextMenus` with the `action` context) is not in it.
 - **Listing, loading, removing, turning on or off.** Asked of the profile itself
   (`bark_cef_extensions`), so there is no keeper window, whose `chrome://extensions` tab extensions
   would see.
@@ -210,6 +215,22 @@ In a dev run of the Rune app (CEF 158.0.7):
   `runtime.sendNativeMessage` reached a test host through a manifest in `Chromium/NativeMessagingHosts`
   and got its answer back.
 
+## Updates
+
+Chrome does not update an extension loaded from a folder, so Bark does
+([`extension-packages.ts`](../apps/shell/src/content/extension-packages.ts)). Ten minutes after it starts, and
+every five hours from then on, it asks the Chrome Web Store which of the profile's extensions have a newer
+version, and installs each while its popup is closed. A version that asks for more than the one the person
+agreed to waits for them: "Update" or "Not Now", which is asked again after a restart. An extension borrowed
+from another profile is updated in its own.
+
+## Logs
+
+`bark extension-logs <id>` prints what an extension logged in its own pages and in its content scripts since
+Bark started ([`extension-logs.ts`](../apps/shell/src/engine/chromium/extension-logs.ts)). Its service worker's
+console is not there: Chromium gives that only to developer tools attached to the worker, which keep it from
+ever stopping. Hearing it otherwise needs a change to Bark's build of CEF.
+
 ## Limitations of stock CEF
 
 - **A button without a popup.** `action.onClicked` is sent by Chrome's toolbar, and there is no API to
@@ -220,13 +241,11 @@ In a dev run of the Rune app (CEF 158.0.7):
   it has host permission for the site.
 - **What Chrome draws.** Badges, `action.setIcon`, `action.setPopup` (the manifest's popup is shown),
   `contextMenus` items, the side panel (`chrome.sidePanel`), Chrome's own install prompt for the Web
-  Store's "Add to Chrome" button and Chrome's extension error log. Bark lists no menu items, no side
-  panels and no logs for Chromium.
+  Store's "Add to Chrome" button and Chrome's extension error log. Bark lists no menu items and no side
+  panels for Chromium.
 - **`tabs.query` outside a popup.** A service worker that queries tabs sees only the keeper's hidden
   page; tab events never fire for Bark's tabs. Extensions that track tabs from their worker (tab
   managers, session savers) do not work.
-- **Updates.** Chrome does not update an unpacked extension. Installing it again takes the store's
-  latest version.
 - **Hosts that check the browser.** Some native hosts accept only browsers they know by their code
   signature (1Password's does); those refuse Bark's Chromium.
 - **A tab loaded before its profile's extensions.** It has no id for a popup until it loads again.

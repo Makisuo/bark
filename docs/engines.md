@@ -585,14 +585,17 @@ Natively, CEF runs in Rune's run loop with an external message pump.
   fetches the first that is a picture (`fetchIcon`), SVG too. A search in a window that is not key is
   stepped to its first match, which Chromium otherwise leaves unmarked. A session's cookies are read and
   set for carrying a sign-in between engines.
-- Downloads, signing in to a server, untrusted certificates, links for other apps, and the camera,
-  microphone and location are asked of the shell as a WebKit page asks them
+- Downloads, signing in to a server, untrusted certificates, the certificate a server asks for, links for
+  other apps, and the camera, microphone, location and notifications are asked of the shell as a WebKit page asks them
   ([`questions.ts`](../apps/shell/src/engine/portable/questions.ts),
   [`downloads.ts`](../apps/shell/src/engine/portable/downloads.ts)). Each engine has its own downloads
   and questions, so nothing is answered twice. A download cancelled before Chromium was told where it
   goes ends at once; one cancelled once placed is cancelled as soon as Chromium gives what cancels it. A download the shell starts goes to Chromium while the
-  session has a Chromium page open, and to WebKit otherwise. What else a site asks of Chromium
-  (notifications, the clipboard, MIDI, the screen) is refused. Chromium's own sign-in prompt is off
+  session has a Chromium page open, and to WebKit otherwise. Chromium shows a site's notifications itself and
+  asks its own record of the site each time, so it is told what the site controls say of each
+  (`notificationSites`, [`notices.rs`](../apps/shell/native/chromium/src/notices.rs)); one allowed once may
+  until Bark quits. Sharing the screen, a window or a tab (`getDisplayMedia`) opens Chrome's own picker.
+  What else a site asks of Chromium (the clipboard, MIDI) is refused. Chromium's own sign-in prompt is off
   (`disable-chrome-login-prompt`), since CEF asks the shell only without it.
 - Clearing a site's data or the cache goes through the DevTools protocol of a browser of the profile,
   which clears it for the whole profile: an open page, or, with none open, a sweeper made for it in no
@@ -621,7 +624,7 @@ the palette, shortcuts and settings. WebKit supplies a page inspector and an
 [automation driver](../apps/shell/src/engine/webkit/devtools.ts), and Chromium
 [its own protocol](../apps/shell/src/engine/chromium/devtools.ts). Rune has no UI inspector.
 An engine without a driver disables agent control. WebKit does not offer site notifications
-through this adapter. The installed app uses the [macOS updater](../apps/shell/src/macos/Updater.ts).
+or screen sharing through this adapter. The installed app uses the [macOS updater](../apps/shell/src/macos/Updater.ts).
 
 The window's opacity (Settings ▸ Appearance) is `Live`. Rune's window is always made clear, and the
 window draws its theme as a wash at the chosen opacity (`windowOpacity` on the `app` part,

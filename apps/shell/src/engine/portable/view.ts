@@ -726,6 +726,7 @@ export const makeView = (
 			// What a page asks its session or the browser is answered where those are known (`platform.ts`).
 			SignIn: () => {},
 			Certificate: () => {},
+			ClientCertificate: () => {},
 			External: () => {},
 			Permission: () => {},
 			Navigating: () => {},

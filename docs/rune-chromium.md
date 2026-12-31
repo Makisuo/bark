@@ -32,8 +32,11 @@ Each of these is a `transport.ts` event that WebKit's pages already send, which 
 | ------------------------------------ | -------------------------------------------------------------------------- |
 | Downloads                            | `CefDownloadHandler`, to `Download`, `DownloadProgress`, `DownloadDone`    |
 | Camera, microphone, location         | `CefPermissionHandler`, to `Permission`                                    |
+| Notifications                        | The same, with `notificationSites` for what Chromium is to keep            |
+| Screen sharing                       | `CefPermissionHandler`, left to Chrome's own picker                        |
 | HTTP sign-in                         | `GetAuthCredentials` (on Chromium's network thread), to `SignIn`           |
 | Untrusted certificates               | `OnCertificateError`, to `Certificate`, with Chromium's name for the error |
+| A certificate the server asks for    | `OnSelectClientCertificate`, to `ClientCertificate`                        |
 | Links for other apps (`mailto:`)     | `OnBeforeBrowse` for a scheme that is not the web's, to `External`         |
 | Clearing a site's data and the cache | DevTools `Storage.clearDataForOrigin` and `Network.clearBrowserCache`      |
 | Clearing a profile's data            | Each origin it knows, as a site's; its folder, before Chromium opens it    |

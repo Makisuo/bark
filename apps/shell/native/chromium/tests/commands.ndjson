@@ -32,10 +32,13 @@
 {"op":"mediaSeek","id":1,"value":12.5,"root":"/bark/Chromium","engine":"chromium"}
 {"op":"extensionTab","id":0,"profile":"default","store":"store","action":"select","page":1,"window":9,"root":"/bark/Chromium","engine":"chromium"}
 {"op":"retire","id":0,"profile":"private","root":"/bark/Chromium","engine":"chromium"}
+{"op":"notificationSites","id":0,"profile":"default","allowed":["https://chat.example"],"blocked":["https://news.example"],"root":"/bark/Chromium","engine":"chromium"}
 {"op":"pageMenu","id":0,"profile":"default","label":"Mods","items":[{"key":1,"label":"Save link","context":"link"}],"root":"/bark/Chromium","engine":"chromium"}
 {"op":"credentials","id":1,"serial":5,"username":"bark","password":"secret","root":"/bark/Chromium","engine":"chromium"}
 {"op":"credentials","id":1,"serial":6,"root":"/bark/Chromium","engine":"chromium"}
 {"op":"trust","id":1,"serial":7,"value":false,"root":"/bark/Chromium","engine":"chromium"}
+{"op":"clientCertificate","id":1,"serial":7,"index":0,"root":"/bark/Chromium","engine":"chromium"}
+{"op":"clientCertificate","id":1,"serial":8,"root":"/bark/Chromium","engine":"chromium"}
 {"op":"external","id":1,"serial":8,"value":true,"root":"/bark/Chromium","engine":"chromium"}
 {"op":"permission","id":1,"serial":9,"value":true,"root":"/bark/Chromium","engine":"chromium"}
 {"op":"navigating","id":1,"serial":10,"root":"/bark/Chromium","engine":"chromium"}

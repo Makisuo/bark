@@ -16,6 +16,8 @@ describe("the native process's lines", () => {
 		expect(read("sidebar-frame 3 0.5")).toEqual({ _tag: "SidebarFrame", generation: 3, time: 0.5 })
 		expect(read("app-action OpenLocation")).toEqual({ _tag: "MenuAction", id: "OpenLocation" })
 		expect(read("app-action bogus")).toBe("unreadable")
+		expect(read("extension-button reader")).toEqual({ _tag: "ExtensionButton", id: "reader" })
+		expect(read("extension-button")).toBe("unreadable")
 		expect(read("select-at tab -1")).toEqual({ _tag: "SelectAt", target: "tab", index: -1 })
 		expect(read("link split 4 https://example.com/a b")).toEqual({
 			_tag: "Link",

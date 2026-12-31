@@ -20,7 +20,9 @@ pub(crate) fn ask(tag: &str, id: i64, question: Question, mut fields: Value) {
 pub(crate) fn answer(answered: &command::Answer, id: i64) {
     use command::{Allowing, Answer};
     let serial = match answered {
-        Answer::Credentials { serial, .. } | Answer::Allow { serial, .. } => *serial,
+        Answer::Credentials { serial, .. }
+        | Answer::Certificate { serial, .. }
+        | Answer::Allow { serial, .. } => *serial,
     };
     let Some(question) = with(|state| {
         let (page, _) = state.questions.get(&serial)?;
@@ -37,22 +39,34 @@ pub(crate) fn answer(answered: &command::Answer, id: i64) {
     };
     let allowed = matches!(answered, Answer::Allow { value: true, .. });
     let op = match answered {
-        Answer::Credentials { .. } => None,
+        Answer::Credentials { .. } | Answer::Certificate { .. } => None,
         Answer::Allow { op, .. } => Some(*op),
     };
     match (op, question) {
-        (None, Question::SignIn(callback)) => {
-            let Answer::Credentials { username, password, .. } = answered else {
-                return;
-            };
-            match (username, password) {
-                (Some(name), Some(password)) => callback.cont(
+        (None, Question::SignIn(callback)) if matches!(answered, Answer::Credentials { .. }) => {
+            match answered {
+                Answer::Credentials {
+                    username: Some(name),
+                    password: Some(password),
+                    ..
+                } => callback.cont(
                     Some(&CefString::from(name.as_str())),
                     Some(&CefString::from(password.as_str())),
                 ),
                 // Nobody signs in: the load goes on to the server's own page for that.
                 _ => callback.cancel(),
             }
+        }
+        (None, Question::ClientCertificate(callback, mut offered))
+            if matches!(answered, Answer::Certificate { .. }) =>
+        {
+            let chosen = match answered {
+                Answer::Certificate {
+                    index: Some(index), ..
+                } => usize::try_from(*index).ok(),
+                _ => None,
+            };
+            callback.select(chosen.and_then(|index| offered.get_mut(index)))
         }
         (Some(Allowing::Leave), Question::Leave(callback)) => {
             // Stay: the page is the shell's again, and a later close asks afresh.
@@ -75,17 +89,7 @@ pub(crate) fn answer(answered: &command::Answer, id: i64) {
                 callback.cancel()
             }
         }
-        (Some(Allowing::Permission), Question::Prompt(callback, _, context)) => {
-            callback.cont(if allowed {
-                PermissionRequestResult::ACCEPT
-            } else {
-                PermissionRequestResult::DENY
-            });
-            // The answer is Bark's to keep: Chromium is to ask again next time.
-            if let Some(context) = context {
-                forget_chromium_answers(&context);
-            }
-        }
+        (Some(Allowing::Permission), Question::Prompt(prompt)) => settle(prompt, allowed),
         (Some(Allowing::External), Question::External(url)) => {
             #[cfg(not(target_os = "macos"))]
             if allowed && app_for(&url).is_some() {
@@ -113,6 +117,21 @@ pub(crate) fn answer(answered: &command::Answer, id: i64) {
     }
 }
 
+/// Answers a prompt. The answer is Bark's to keep: Chromium is to ask again next time,
+/// but for a site let show notifications, which shows them without asking.
+fn settle(prompt: Prompt, allowed: bool) {
+    prompt.callback.cont(if allowed {
+        PermissionRequestResult::ACCEPT
+    } else {
+        PermissionRequestResult::DENY
+    });
+    let Some(context) = prompt.context else { return };
+    forget_chromium_answers(&context);
+    if let (false, Some((profile, origin))) = (allowed, prompt.notifies) {
+        notices::refused(&context, &profile, &origin);
+    }
+}
+
 /// The page is gone: what it waited on is refused, since Chromium must hear an answer.
 pub(crate) fn forget_questions(id: i64) {
     let asked = with(|state| {
@@ -133,13 +152,9 @@ pub(crate) fn forget_questions(id: i64) {
         match question {
             Question::SignIn(callback) => callback.cancel(),
             Question::Trust(callback) => callback.cancel(),
+            Question::ClientCertificate(callback, _) => callback.select(None),
             Question::Media(callback, _) => callback.cancel(),
-            Question::Prompt(callback, _, context) => {
-                callback.cont(PermissionRequestResult::DENY);
-                if let Some(context) = context {
-                    forget_chromium_answers(&context);
-                }
-            }
+            Question::Prompt(prompt) => settle(prompt, false),
             Question::External(_) => {}
             // The page goes anyway.
             Question::Leave(callback) => callback.cont(1, Some(&CefString::from(""))),
@@ -228,14 +243,15 @@ pub(crate) fn own_origin(id: i64, origin: &str) -> bool {
 
 /// What a page asks for, as the shell names it (`Permission` in `transport.ts`): none when it asks for
 /// anything else, or anything the app cannot have. The local network is the browser's own to give: the
-/// system asks nothing of the app for the computer itself, so it needs no usage description.
+/// system asks nothing of the app for the computer itself, so it needs no usage description. Nor do
+/// notifications: the system asks the person itself, the first time the app shows one.
 pub(crate) fn permissions_of(asked: &[(bool, &'static str)]) -> Option<Vec<&'static str>> {
     let named: Vec<&'static str> = asked
         .iter()
         .filter(|(wanted, _)| *wanted)
         .map(|(_, name)| *name)
         .collect();
-    let allowed = |name: &&str| *name == "LocalNetwork" || described(name);
+    let allowed = |name: &&str| ["LocalNetwork", "Notifications"].contains(name) || described(name);
     (!named.is_empty() && named.iter().all(allowed)).then_some(named)
 }
 

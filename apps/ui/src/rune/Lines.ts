@@ -23,6 +23,8 @@ export const RuneLine = Schema.TaggedUnion({
 	/** ⌘ and a number: the profile or the tab at `index`. */
 	SelectAt: { target: Schema.Literals(["profile", "tab"]), index: Count },
 	MenuAction: { id: ActionId },
+	/** An extension chosen in the menu bar's Extensions menu, which clicks its toolbar button. */
+	ExtensionButton: { id: Schema.NonEmptyString },
 	/**
 	 * A link chosen in a page's menu for a split or a Little Arc, or the page itself for its source
 	 * (`LinkMenu` in `PageEngine.swift`, `PageMenus` in `bark-chromium`'s `macos.rs`).
@@ -70,6 +72,7 @@ const WORDS = {
 		return { _tag: "SelectAt", target, index }
 	},
 	"app-action": (id) => ({ _tag: "MenuAction", id }),
+	"extension-button": (id) => ({ _tag: "ExtensionButton", id }),
 	link: (rest) => {
 		const [place, page, address] = fields(rest, 3)
 		return { _tag: "Link", place, page, address }

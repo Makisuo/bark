@@ -11,6 +11,7 @@ import { makeBoostPages } from "../boost-pages.ts"
 import { pageMods } from "../boosts.ts"
 import { pinnedExtensionsFile, type Profile, urlOf } from "../browser-model.ts"
 import { clickExtensionButton } from "../extension-button.ts"
+import { extensionMenu } from "../extension-menu.ts"
 import { makeLiveFolderSync } from "../live-folder-sync.ts"
 import { providerTarget } from "../mod-provider.ts"
 import { savedPinnedExtensions } from "../saved.ts"
@@ -24,6 +25,7 @@ import { TabStore } from "./TabStore.ts"
 import { WindowChrome } from "./WindowChrome.ts"
 
 const MOD_MENU = "Bark mods"
+const STORE_PAGE = "https://chromewebstore.google.com/detail/"
 
 export class ExtensionsAndMods extends Context.Service<ExtensionsAndMods>()(
 	"bark/browser/ExtensionsAndMods",
@@ -129,17 +131,19 @@ export class ExtensionsAndMods extends Context.Service<ExtensionsAndMods>()(
 				void runFork(clickExtensionButton({ window, activateExtension: activateOrSay }, id))
 			}
 
-			const approveExtensionInstall = ({ name, manifest }: ExtensionInstallRequest) => {
-				const warnings = installWarnings(manifest)
+			const approveExtensionInstall = ({ name, manifest, added }: ExtensionInstallRequest) => {
+				const warnings = added ?? installWarnings(manifest)
+				const lines = warnings.map((line) => `• ${line}`).join("\n")
 				return desktop
 					.ask(window, {
 						kind: "Question",
-						message: `Add “${name}”?`,
-						detail:
-							warnings.length === 0
+						message: added ? `Update “${name}”?` : `Add “${name}”?`,
+						detail: added
+							? `The new version could also:\n${lines}`
+							: warnings.length === 0
 								? ""
-								: `It can:\n${warnings.map((line) => `• ${line}`).join("\n")}`,
-						buttons: ["Add Extension", "Cancel"],
+								: `It can:\n${lines}`,
+						buttons: added ? ["Update", "Not Now"] : ["Add Extension", "Cancel"],
 						defaultButton: 0,
 						cancelButton: 1,
 					})
@@ -155,6 +159,54 @@ export class ExtensionsAndMods extends Context.Service<ExtensionsAndMods>()(
 			}
 
 			const toggleExtensionPinned = (id: string) => setExtensionPinned(id, !current().pinned.has(id))
+
+			/** Asks before the extension goes, with what it kept. */
+			const confirmExtensionRemoval = (owner: Profile, id: string, name: string) =>
+				desktop
+					.ask(window, {
+						kind: "Question",
+						message: `Remove “${name}”?`,
+						detail: "Its settings and what it saved in this profile go with it.",
+						buttons: ["Remove", "Cancel"],
+						defaultButton: 0,
+						cancelButton: 1,
+					})
+					.pipe(
+						Effect.map((response) => {
+							if (response === 0 && profiles.includes(owner))
+								owner.session.extensions.uninstall(id)
+						}),
+					)
+
+			/** The menu of the extension's button, under it. */
+			const showExtensionMenu = ({ id, anchor }: ExtensionAction) => {
+				const owner = current()
+				const { extensions } = owner.session
+				const found = extensions.list().find((each) => each.id === id)
+				if (found === undefined) return
+				const open = (url: string) => void openTab(owner, url, true, "Today")
+				menus.show(
+					found.name,
+					extensionMenu(
+						{
+							name: found.name,
+							pinned: owner.pinned.has(id),
+							options: extensions.optionsPage(id),
+							removable: !owner.private,
+						},
+						{
+							openStorePage: () => open(`${STORE_PAGE}${id}`),
+							openOptions: open,
+							togglePinned: () => toggleExtensionPinned(id),
+							manage: () =>
+								overlays.open(Overlay.cases.Settings.make({ section: "Extensions" })),
+							remove: () => void runFork(confirmExtensionRemoval(owner, id, found.name)),
+						},
+					),
+					Math.round(anchor.x),
+					Math.round(anchor.y + anchor.height),
+				)
+			}
 
 			/** What went wrong installing an extension, in words. */
 			const installFailure = ({ cause }: ExtensionInstallFailed) =>
@@ -222,6 +274,7 @@ export class ExtensionsAndMods extends Context.Service<ExtensionsAndMods>()(
 					const cur = current()
 					if (action.profile !== cur.id || !cur.session.extensions.has(action.id)) return
 					overlays.closeIfShowing("SiteControls")
+					if (action.menu) return showExtensionMenu(action)
 					void runFork(activateOrSay(action))
 				},
 				ToggleExtensionPinned: ({ id }) => toggleExtensionPinned(id),

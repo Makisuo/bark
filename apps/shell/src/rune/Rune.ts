@@ -141,6 +141,7 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 				},
 				SelectAt: ({ target, index }) => running?.selectAt(target === "profile", index),
 				MenuAction: ({ id }) => running?.menuAction(id),
+				ExtensionButton: ({ id }) => running?.openExtension(id),
 				Link: ({ place, page, address }) => running?.openLink(place, page, address),
 				Motion: ({ reduce }) => {
 					reduceMotion = reduce
@@ -505,6 +506,7 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 						},
 						openLink: openMenuLink(browser, incoming.deliver),
 						menuAction: (id) => browser.runUserAction(id, "Menu"),
+						openExtension: browser.openExtension,
 						routeSplitDrag,
 					}
 				}),
@@ -601,6 +603,8 @@ interface Running {
 	readonly askToQuit: () => void
 	readonly selectAt: (profile: boolean, index: number) => void
 	readonly menuAction: (id: ActionId) => void
+	/** An extension chosen in the Extensions menu. */
+	readonly openExtension: (id: string) => void
 	/** A link chosen in a page's menu for a split or a Little Arc (`LinkMenu` in `PageEngine.swift`). */
 	readonly openLink: ReturnType<typeof openMenuLink>
 	readonly routeSplitDrag: Effect.Success<ReturnType<typeof splitDrag>>

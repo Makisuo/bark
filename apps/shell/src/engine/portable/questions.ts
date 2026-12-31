@@ -1,6 +1,6 @@
 /**
  * What a portable host's pages ask that only the browser can answer: who signs in to a server, whether
- * to go on to a site whose certificate is not trusted, whether a link opens in another app, and whether a
+ * to go on to a site whose certificate is not trusted, which certificate a site is sent, whether a link opens in another app, and whether a
  * site may use the camera, the microphone or the location. Each is
  * asked where the Electron host asks it (`EngineSessionHandlers`, `CertificateHandlers`), and the host hears an
  * answer to every one: a refusal when nobody is there to ask.
@@ -55,6 +55,17 @@ export const makeQuestions = (
 		ask("A certificate question", asking.value, answer, false)
 	}
 
+	/** A server asks who the person is by a certificate: the one they choose is sent, or none. */
+	const clientCertificate = ({ id, serial, url, certificates: offered }: Asked<"ClientCertificate">) => {
+		const answer = Option.match({
+			onNone: () => transport.send({ op: "clientCertificate", id, serial }),
+			onSome: (index: number) => transport.send({ op: "clientCertificate", id, serial, index }),
+		})
+		const asking = certificates()?.chooseClient(url, offered)
+		if (asking === undefined) return answer(Option.none())
+		ask("A certificate choice", asking, answer, Option.none())
+	}
+
 	const external = ({ id, serial, url, app, source, mainFrame }: Asked<"External">) => {
 		const answer = (value: boolean) => transport.send({ op: "external", id, serial, value })
 		const asker = askerOf(id)
@@ -106,5 +117,5 @@ export const makeQuestions = (
 		ask("Getting ready for a navigation", before(url), answer, undefined)
 	}
 
-	return { signIn, certificate, external, permission, navigating }
+	return { signIn, certificate, clientCertificate, external, permission, navigating }
 }

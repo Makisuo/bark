@@ -88,7 +88,7 @@ export const extensionCommands = {
 							entries,
 							() =>
 								entries.map(logLine).join("\n") ||
-								`${id} has logged nothing since Bark started`,
+								`${id} has logged nothing in its pages or content scripts since Bark started`,
 						)
 					// Followed, each entry is a line of its own as it comes: JSON lines with --json.
 					const show = (batch: ReadonlyArray<ExtensionLog>) =>
@@ -115,7 +115,7 @@ export const extensionCommands = {
 			),
 	).pipe(
 		Command.withDescription(
-			"What an extension logged since Bark started: its service worker, pages and content scripts (-f to follow)",
+			"What an extension logged since Bark started, in its pages and content scripts (-f to follow)",
 		),
 	),
 }

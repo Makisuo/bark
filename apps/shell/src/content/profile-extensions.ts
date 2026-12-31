@@ -32,6 +32,8 @@ const noExtensions: Extensions = {
 	logs: () => [],
 	popupDocument: Option.none(),
 	badge: () => undefined,
+	buttonFace: () => undefined,
+	optionsPage: () => undefined,
 }
 
 /**
@@ -51,11 +53,11 @@ export const profileExtensions = (
 		if (session.extensionRuntime) runtimes.set(name, session.extensionRuntime)
 	const entries = [...runtimes]
 	const primary = entries.find(([, runtime]) => runtime.provider) ?? entries[0]
-	if (!primary) return { extensions: noExtensions, ready: Effect.void }
+	if (!primary) return { extensions: noExtensions, ready: Effect.void, updates: Effect.void }
 	const [defaultName, first] = primary
 	const sources = [...runtimes.values()]
 
-	const { catalog, ready } = extensionPackages(
+	const { catalog, ready, updates } = extensionPackages(
 		{
 			folder: options.extensionsPath ?? join(options.profilePath, "Extensions"),
 			borrowed: options.borrowedExtensionsPath,
@@ -102,6 +104,7 @@ export const profileExtensions = (
 		...catalog,
 		provider: first.provider ?? noExtensions.provider,
 		popupDocument: first.popupDocument,
+		optionsPage: first.optionsPage ?? noExtensions.optionsPage,
 		list: () =>
 			catalog.list().map((each) => ({
 				...each,
@@ -128,6 +131,9 @@ export const profileExtensions = (
 		},
 		menuItems: (page, request) => owner(page)?.menuItems(page, request) ?? [],
 		badge: (id) => current()?.badge(id),
+		buttonFace: (id) => current()?.buttonFace?.(id),
+		// One engine's: each counts its own (`ExtensionLog.seq`).
+		logs: sources.find((source) => source.logs !== undefined)?.logs ?? noExtensions.logs,
 		activate: (ui, action) => {
 			const target = current()
 			const page = activePage()
@@ -146,5 +152,5 @@ export const profileExtensions = (
 			return target.activate(ui, action)
 		},
 	}
-	return { extensions, ready }
+	return { extensions, ready, updates }
 }

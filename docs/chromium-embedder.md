@@ -145,5 +145,5 @@ Before it ships:
 4. Run the spike, and decide. Begun as a patch to CEF rather than to Chrome (`chromium/patches`, built by
    `scripts/build-cef.sh`): Bark's pages are tabs of a Chrome `Browser` per Bark window, whose window is
    Bark's, and extensions see and act on them as on Chrome's (`docs/extensions.md`). Of the pass marks,
-   tab events, clicks without a popup, badges, `activeTab` and popups placed by Rune hold; store updates,
-   context menus and the side panel are still to do.
+   tab events, clicks without a popup, badges, `activeTab` and popups placed by Rune hold; the
+   side panel is still to do.

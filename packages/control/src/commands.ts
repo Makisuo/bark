@@ -212,7 +212,7 @@ export const COMMANDS = {
 		group: "manage",
 		title: "Extension logs",
 		description:
-			"What an extension logged since Bark started, in its service worker, its pages and its content scripts, oldest first; the newest 2000 are kept (asks the user for a password manager)",
+			"What an extension logged since Bark started, in its pages and its content scripts but not its service worker, oldest first; the newest 2000 are kept (asks the user for a password manager)",
 	},
 	downloads: {
 		...read,

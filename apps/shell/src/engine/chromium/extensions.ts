@@ -2,6 +2,7 @@
 import {
 	type ExtensionAction,
 	type ExtensionBadge,
+	type ExtensionFace,
 	type ExtensionPopup,
 	type ExtensionRuntime,
 	type HostWindow,
@@ -9,6 +10,7 @@ import {
 	ScriptFailed,
 	type View,
 } from "@bark/engine"
+import { manifestOptionsPage } from "@bark/engine/extension-manifest"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Effect, FileSystem, Option, Schema } from "effect"
 import { homedir } from "node:os"
@@ -79,7 +81,13 @@ const Clicked = Schema.Struct({
 })
 const decodeClicked = Schema.decodeUnknownOption(Clicked)
 /** What a button shows over a tab, as Chrome says (`bark_cef_action_state`); null in stock CEF. */
-const ActionState = Schema.Struct({ badge: Schema.String, badgeColor: Schema.String })
+const ActionState = Schema.Struct({
+	badge: Schema.String,
+	badgeColor: Schema.String,
+	title: Schema.optionalKey(Schema.String),
+	/** The icon the extension set, as PNG `data:` URLs by their scale; none when it is its manifest's. */
+	icon: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+})
 const decodeActionState = Schema.decodeUnknownOption(ActionState)
 
 /**
@@ -96,6 +104,16 @@ export const hexColor = (color: string) => {
 	const [, r, g, b, a] = parts
 	if (Number(a) === 0) return ""
 	return `#${byte(Number(r))}${byte(Number(g))}${byte(Number(b))}${byte(Number(a) * 255)}`
+}
+
+/** What a button's state says of how it looks: the sharpest icon the extension set, and its words. */
+const faceOf = ({ title, icon }: typeof ActionState.Type): ExtensionFace | undefined => {
+	const sharpest = Object.entries(icon ?? {}).toSorted(([a], [b]) => Number(b) - Number(a))[0]?.[1]
+	if (sharpest === undefined && (title === undefined || title === "")) return undefined
+	return {
+		...(sharpest !== undefined && { icon: sharpest }),
+		...(title !== undefined && title !== "" && { title }),
+	}
 }
 
 /** Whether an extension declares `activeTab`, which Chrome grants it on its button's click. */
@@ -125,6 +143,8 @@ export const chromiumExtensions = (host: ChromiumExtensionsHost): ExtensionRunti
 	let open: { readonly extension: string; readonly view: View } | undefined
 	/** What each extension's button shows over the selected tab, when it shows anything. */
 	let badges: ReadonlyMap<string, ExtensionBadge> = new Map()
+	/** And what it drew the button as there, when not as its manifest does. */
+	let faces: ReadonlyMap<string, ExtensionFace> = new Map()
 	/** The folder Chrome has Bark's own extension from, which it is not listed with (`tab-ids.ts`). */
 	let tabIdsPath: string | undefined
 	const files = NodeServices.layer
@@ -263,6 +283,7 @@ export const chromiumExtensions = (host: ChromiumExtensionsHost): ExtensionRunti
 			const ids =
 				only === undefined ? installed.filter((each) => each.enabled).map((each) => each.id) : [only]
 			const next = new Map(only === undefined ? [] : badges)
+			const nextFaces = new Map(only === undefined ? [] : faces)
 			for (const id of ids) {
 				const state = Option.getOrUndefined(
 					decodeActionState(
@@ -274,6 +295,9 @@ export const chromiumExtensions = (host: ChromiumExtensionsHost): ExtensionRunti
 				next.delete(id)
 				if (state !== undefined && state.badge !== "")
 					next.set(id, { text: state.badge, color: hexColor(state.badgeColor) })
+				nextFaces.delete(id)
+				const face = state && faceOf(state)
+				if (face !== undefined) nextFaces.set(id, face)
 			}
 			if (page !== selected) return
 			const same =
@@ -281,8 +305,14 @@ export const chromiumExtensions = (host: ChromiumExtensionsHost): ExtensionRunti
 				[...next].every(([id, badge]) => {
 					const was = badges.get(id)
 					return was?.text === badge.text && was.color === badge.color
+				}) &&
+				nextFaces.size === faces.size &&
+				[...nextFaces].every(([id, face]) => {
+					const was = faces.get(id)
+					return was?.icon === face.icon && was?.title === face.title
 				})
 			badges = next
+			faces = nextFaces
 			if (!same) changes.emit()
 		})
 
@@ -293,7 +323,7 @@ export const chromiumExtensions = (host: ChromiumExtensionsHost): ExtensionRunti
 
 	const activate = (_ui: Page, action: ExtensionAction) =>
 		Effect.gen(function* () {
-			// The button's own menu is Chrome's toolbar's, which Bark's pages are outside of.
+			// The button's menu is Bark's own (`extension-menu.ts`): Chrome's is its toolbar's.
 			if (action.menu) return
 			const extension = installed.find((each) => each.id === action.id)
 			if (extension === undefined || extension.path === null)
@@ -345,6 +375,9 @@ export const chromiumExtensions = (host: ChromiumExtensionsHost): ExtensionRunti
 		),
 		support: (id) =>
 			installed.some((each) => each.id === id && each.enabled) ? "Available" : "Unavailable",
+		runs: ({ id, path }) =>
+			installed.some((each) => each.id === id && each.path === path && each.enabled),
+		busy: (id) => open?.extension === id,
 		retire: closePopup,
 		reconcile: (packages, removed) =>
 			Effect.gen(function* () {
@@ -390,6 +423,12 @@ export const chromiumExtensions = (host: ChromiumExtensionsHost): ExtensionRunti
 		},
 		activate,
 		badge: (id) => badges.get(id),
+		buttonFace: (id) => faces.get(id),
+		optionsPage: (id) => {
+			const path = installed.find((each) => each.id === id && each.enabled)?.path
+			const page = path ? manifestOptionsPage(manifestIn(path)) : null
+			return page === null ? undefined : `chrome-extension://${id}/${page}`
+		},
 		changes: changes.stream,
 		tabAdded: (page: Page, _window: HostWindow) => {
 			tabs.add(page)
